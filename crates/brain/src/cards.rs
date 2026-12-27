@@ -56,6 +56,8 @@ impl Cards {
         let mut names: Vec<&str> = OWN.iter().map(|(name, _)| *name).chain(self.tools.iter().map(|t| t.name.as_str())).collect();
         names.sort_unstable();
         names.dedup();
+        // Its name alone does not say that it has a camera.
+        names.iter_mut().filter(|n| **n == "capture").for_each(|n| *n = "capture (photo or film of the screen as a file; the user's camera)");
         names.join(", ")
     }
 

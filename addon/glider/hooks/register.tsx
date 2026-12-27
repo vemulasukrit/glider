@@ -77,6 +77,7 @@ let isLeaving = false
 let isWanted = false
 /** Pressed while the program was only just starting. */
 let isCalled = false
+let file = 'Glider.exe'
 let isTest = false
 /** This is the desktop app on Windows. */
 let isThere = false
@@ -212,6 +213,14 @@ function hear($: EngineInterface, o: Order) {
   else if (o.now !== undefined) void show($, o.now)
 }
 
+/** The program for this PC. One with an ARM processor also runs the usual one, only slower. */
+async function program($: EngineInterface): Promise<string> {
+  const own = 'Glider-arm64.exe'
+  // Programs made for other processors are told a false PROCESSOR_ARCHITECTURE there, but this one is always true.
+  const isArm = /^ARM/i.test((await $.env.get('PROCESSOR_IDENTIFIER')) ?? '')
+  return isArm && (await $.fs.exists(`${$.plugin.root}/bin/${own}`)) ? own : 'Glider.exe'
+}
+
 /**
  * Runs Glider's program until it ends. Only one of all open sessions has it; the programs of the others wait for their
  * turn. Before the first press it only puts its white cursor into the message box: nothing listens, looks or thinks.
@@ -223,7 +232,7 @@ async function run($: EngineInterface, isAsked: boolean) {
     const root = $.plugin.root
     // Mostly not known here. Glider then finds it itself.
     const engine = await $.env.get('CLAUDE_CODE_EXECPATH')
-    const argv = [`${root}/bin/Glider.exe`, '--inside', '--quiet', '--ear', `${root}/ear`, '--folder', home]
+    const argv = [`${root}/bin/${file}`, '--inside', '--quiet', '--ear', `${root}/ear`, '--folder', home]
     if (engine) argv.push('--engine', engine)
     if (isAsked) argv.push('--show')
     if (isTest) argv.push('--hidden')
@@ -302,6 +311,7 @@ export const register: Register = on => {
     isTest = (await $.env.get('GLIDER_TEST')) === '1'
     if (where !== 'claude-desktop' && !isTest) return started
     if ((await $.env.get('OS')) !== 'Windows_NT') return started
+    file = await program($)
     await $.agent.register({ name: 'helper', description: 'Does the jobs that the user gives to Glider by voice. Only Glider starts it.', prompt: RULES })
     home = e.cwd
     await $.command.register({ name: 'glider', description: 'Opens Glider, as the white cursor in the message box does. "/glider off" closes it.', argumentHint: '[off]', immediate: true })

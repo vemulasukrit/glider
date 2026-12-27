@@ -13,6 +13,11 @@ impl Color {
     pub const CLEAR: Color = Color([0.0; 4]);
     pub const WHITE: Color = Color([1.0, 1.0, 1.0, 1.0]);
     pub const BLACK: Color = Color([0.0, 0.0, 0.0, 1.0]);
+    /// Words on liquid glass: dark on light glass and light on dark glass. The shader decides which it is, together
+    /// with the glass that was painted last. Only its alpha may be changed or mixed.
+    pub const ON_GLASS: Color = Color([-1.0, 0.0, 0.0, 1.0]);
+    /// The opposite, for what lies on a spot of that ink.
+    pub const OFF_GLASS: Color = Color([-2.0, 0.0, 0.0, 1.0]);
 
     pub const fn hex(rgb: u32) -> Color {
         Color([
@@ -126,13 +131,10 @@ pub struct Glass {
     pub bend: f32,
     pub blur: f32,
     pub shadow: f32,
-    /// Tint colour; its strength goes from `smoke.0` over dark to `smoke.1` over white.
+    /// A colour that somebody asked for. Its alpha is how strongly.
     pub tint: Color,
-    pub smoke: (f32, f32),
     /// Two colours that seep in from the edge. Their alpha is how strongly.
     pub seep: [Color; 2],
-    /// The pale edge.
-    pub frost: Color,
 }
 
 /// Four colours that make one frosted gradient: the dark, the body, the light
@@ -167,14 +169,12 @@ impl Default for Glass {
             phase: 0.0,
             melt_panel: 14.0,
             melt_bead: 10.0,
-            edge: 11.0,
-            bend: 9.0,
-            blur: 13.0,
+            edge: 13.0,
+            bend: 24.0,
+            blur: 2.2,
             shadow: 0.30,
-            tint: Color::hex(0x17100B),
-            smoke: (0.50, 0.84),
-            seep: [crate::theme::CLAY.0[1].a(0.62), crate::theme::CLAY.0[2].a(0.42)],
-            frost: crate::theme::CLAY.0[3].a(0.55),
+            tint: Color::CLEAR,
+            seep: [Color::CLEAR; 2],
         }
     }
 }
@@ -230,6 +230,8 @@ pub struct Canvas {
     pub scale: f32,
     st: State,
     stack: Vec<State>,
+    /// The newest glass: the number of its spot among the points, counted from 1.
+    on: usize,
 }
 
 impl Canvas {
@@ -242,7 +244,7 @@ impl Canvas {
             clip_r: 0.0,
             opacity: 1.0,
         };
-        Canvas { insts: Vec::with_capacity(256), points: Vec::with_capacity(512), scale, st, stack: Vec::new() }
+        Canvas { insts: Vec::with_capacity(256), points: Vec::with_capacity(512), scale, st, stack: Vec::new(), on: 0 }
     }
 
     pub fn clear(&mut self, scale: f32) {
@@ -250,6 +252,7 @@ impl Canvas {
         self.points.clear();
         self.stack.clear();
         self.scale = scale;
+        self.on = 0;
         self.st = State { k: scale, tx: 0.0, ty: 0.0, clip: [-1e5, -1e5, 1e5, 1e5], clip_r: 0.0, opacity: 1.0 };
     }
 
@@ -309,6 +312,11 @@ impl Canvas {
         let c = i.clip;
         if i.rect[0] > c[2] || i.rect[1] > c[3] || i.rect[0] + i.rect[2] < c[0] || i.rect[1] + i.rect[3] < c[1] {
             return;
+        }
+        for ink in [&mut i.fill0, &mut i.fill1] {
+            if ink[0] < 0.0 {
+                ink[1] = self.on as f32;
+            }
         }
         self.insts.push(i);
     }
@@ -384,7 +392,8 @@ impl Canvas {
         self.points.push([g.panel_radius * k; 4]);
         self.points.push([bx, by, br, g.wobble * k]);
         self.points.push([g.melt_panel * k, g.melt_bead * k, g.phase, 0.34]);
-        self.points.extend([g.seep[0].0, g.seep[1].0, g.frost.0]);
+        self.points.extend([g.seep[0].0, g.seep[1].0, bar]);
+        self.on = first as usize + 7;
 
         let mut area: Option<Rect> = None;
         let mut add = |r: [f32; 4]| {
@@ -406,8 +415,7 @@ impl Canvas {
             rect: [area.x, area.y, area.w, area.h],
             shape: bar,
             radii: [g.bar_radius * k; 4],
-            fill0: g.tint.a(g.smoke.0).0,
-            fill1: g.tint.a(g.smoke.1).0,
+            fill0: g.tint.0,
             params: [4.0, 0.0, 0.0, 0.0],
             extra: [g.edge * k, g.bend * k, g.blur * k, g.shadow],
             pts: [first, 7],

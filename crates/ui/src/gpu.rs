@@ -144,7 +144,9 @@ impl Gpu {
         let (mut vs, mut ps, mut frame, mut sampler, mut blend, mut raster) = (None, None, None, None, None, None);
         unsafe {
             dev.CreateVertexShader(VS, None, Some(&mut vs))?;
-            dev.CreatePixelShader(PS, None, Some(&mut ps))?;
+            // While the glass is being worked on, a picture must not take a whole build.
+            let other = if cfg!(debug_assertions) { std::env::var_os("GLIDER_PS").and_then(|f| std::fs::read(f).ok()) } else { None };
+            dev.CreatePixelShader(other.as_deref().unwrap_or(PS), None, Some(&mut ps))?;
             dev.CreateBuffer(
                 &D3D11_BUFFER_DESC {
                     ByteWidth: size_of::<Frame>() as u32,

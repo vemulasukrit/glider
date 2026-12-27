@@ -421,6 +421,8 @@ impl Live {
             }
         }
         self.look_around();
+        self.orb.look_behind();
+        self.sheets.iter_mut().for_each(Sheet::look_behind);
         if self.orb.due.is_now(now) || self.orb.facts.typing && self.orb.bar.ui.wake().is_some() {
             self.orb.frame(&mut self.kit, now)?;
         }

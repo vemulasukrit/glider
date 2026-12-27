@@ -54,6 +54,14 @@ fn main() {
         s.over(&desk, &mut [(&mut st.ui.fonts, &c)], 0.0);
         s.save(&out.join(format!("mark-{name}.png")), *crop);
     }
+    // One note while it writes itself.
+    for (n, seconds) in [0.35f32, 0.6, 0.85, 1.1, 1.5, 2.6].into_iter().enumerate() {
+        let mut st = Stage::new(uw, uh);
+        st.show(&Show::Say { text: "This hour is empty, and Maya is free then".into(), near: Some(t()) }, Some(places.free));
+        play(&mut st, &mut c, seconds);
+        s.over(&desk, &mut [(&mut st.ui.fonts, &c)], 0.0);
+        s.save(&out.join(format!("mark-pen{n}.png")), near(places.free, 300.0, 140.0, 420.0, 300.0));
+    }
     // Steps, all together.
     let mut st = Stage::new(uw, uh);
     for (n, r, text) in [(1u8, places.line, "Read when Maya is free"), (2, places.free, "Pick the empty hour"), (3, places.send, "Then send")] {

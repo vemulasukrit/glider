@@ -73,21 +73,25 @@ impl Kit {
 pub struct Due {
     pub beat: Beat,
     pub dirty: bool,
+    /// What lies behind the glass has moved.
+    pub fresh: bool,
     last: f64,
 }
 
 /// "Slow" things drift. This many pictures a second are enough for them.
 const SLOW: f64 = 1.0 / 14.0;
+/// The glass follows a page that is scrolled behind it, or a film. More than this nobody would see.
+const BEHIND: f64 = 1.0 / 30.0;
 
 impl Default for Due {
     fn default() -> Due {
-        Due { beat: Beat::Still, dirty: true, last: 0.0 }
+        Due { beat: Beat::Still, dirty: true, fresh: false, last: 0.0 }
     }
 }
 
 impl Due {
     pub fn is_now(&self, now: f64) -> bool {
-        self.dirty || match self.beat {
+        self.dirty || self.fresh && now - self.last >= BEHIND - 0.004 || match self.beat {
             Beat::Full => true,
             Beat::Slow => now - self.last >= SLOW - 0.004,
             Beat::Still => false,
@@ -99,12 +103,14 @@ impl Due {
         let gone = (now - self.last) as f32;
         self.last = now;
         self.dirty = false;
+        self.fresh = false;
         if gone > 0.25 { 1.0 / 60.0 } else { gone.clamp(0.001, 0.05) }
     }
 
     pub fn next(&self, now: f64) -> Option<Duration> {
         match (self.dirty, self.beat) {
             (true, _) | (_, Beat::Full) => Some(Duration::ZERO),
+            _ if self.fresh => Some(Duration::from_secs_f64((self.last + BEHIND - now).clamp(0.001, BEHIND))),
             (_, Beat::Slow) => Some(Duration::from_secs_f64((self.last + SLOW - now).clamp(0.001, SLOW))),
             _ => None,
         }

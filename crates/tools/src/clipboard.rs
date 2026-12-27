@@ -68,6 +68,11 @@ pub fn call(ask: &Ask) -> Answer {
     Ok(format!("The clipboard now holds this text ({letters} letters). Ctrl+V pastes it."))
 }
 
+/// Lays a file there: a picture as a picture, everything else as a copied file.
+pub fn put_file(file: PathBuf) -> Answer {
+    work(move || set_file(&file))
+}
+
 fn work<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     with_limit(LIMIT, work).unwrap_or_else(|| Err("The program that copied this does not answer.".into()))
 }

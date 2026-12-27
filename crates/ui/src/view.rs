@@ -56,6 +56,8 @@ pub(crate) struct Words {
     pub shimmer: bool,
     /// New words float in one after the other. For live speech.
     pub arrive: bool,
+    /// A round dot writes them.
+    pub pen: bool,
     /// Place in reading order, when the words can be selected with the mouse.
     pub select: Option<u64>,
 }
@@ -496,6 +498,13 @@ impl<M> View<M> {
         }
         self
     }
+    /// While words arrive, a round dot runs ahead of them like the tip of a pen. It leaves with the last one.
+    pub fn pen(mut self) -> Self {
+        if let Body::Words(w) = &mut self.body {
+            w.pen = true;
+        }
+        self
+    }
     /// The words can be selected and copied. `order` is their place in the page.
     pub fn select(mut self, order: u64) -> Self {
         if let Body::Words(w) = &mut self.body {
@@ -598,7 +607,7 @@ pub fn words<M>(text: impl Into<Rc<str>>, ty: Type) -> View<M> {
 }
 
 pub fn marked<M>(text: impl Into<Rc<str>>, marks: Rc<[Mark]>, tones: Rc<[Color]>, ty: Type) -> View<M> {
-    View::new(Body::Words(Words { text: text.into(), marks, tones, ty, lines: 0, shimmer: false, arrive: false, select: None }))
+    View::new(Body::Words(Words { text: text.into(), marks, tones, ty, lines: 0, shimmer: false, arrive: false, pen: false, select: None }))
 }
 
 /// Words on one line that end in "…" when there is no room.

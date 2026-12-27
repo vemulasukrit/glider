@@ -161,6 +161,11 @@ impl Place {
     }
 }
 
+/// Where pictures are kept, also when OneDrive has moved them.
+pub fn pictures() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Pictures)
+}
+
 fn known_folder(id: &GUID) -> Option<PathBuf> {
     // SAFETY: Windows allocates the text, and `take_string` frees it.
     let path = unsafe { take_string(SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).ok()?) };

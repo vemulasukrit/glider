@@ -9,6 +9,8 @@ Glider puts a white cursor into Claude's message box. Press it and talk. It sees
 - "Open Gmail and tell the team that the meeting moved to Friday."
 - "Show me where the export button is."
 - "Sketch how this circuit works."
+- "Film this window for three seconds and attach it to my reply."
+- "Look at the note I'm holding up and make a list from it."
 
 ![It hears you, it works, it answers](docs/states.png)
 
@@ -30,7 +32,7 @@ Please install the Glider add-on from https://github.com/vemulasukrit/glider for
 
 Then press the white cursor in the message box and talk. Press it again and Glider rests.
 
-**You need** Windows 11, the Claude desktop app with a paid plan, and Claude Code signed in once on this PC for the voice typing.
+**You need** a PC with Windows 11 (Intel or AMD; ARM should work too but is new and not yet tried on a real one), the Claude desktop app with a paid plan, and Claude Code signed in once on this PC for the voice typing.
 
 ## Updates
 
@@ -46,6 +48,7 @@ An update brings new code that can control your PC, just like the first install.
 - **Hearing** is Claude Code's own voice typing. Sound goes to Anthropic, as with normal voice typing, and only after you have pressed the cursor.
 - **Languages:** type in any language. For speaking, voice typing knows 20 of them, one at a time: say "listen to me in German". Answers are shown as text.
 - **Pictures of your screen** go to Claude while Glider works for you.
+- **Your camera** stays off until you ask for it and say yes. A small window then shows what it sees, for a few seconds. The picture goes to Claude and is not saved.
 - **Any app.** Nothing in Glider is made for one app, website or game.
 - **Repeated work:** Claude writes a small program once and your PC runs it, so thirty rounds of the same work took three questions in our test. Such a program cannot send, pay, delete or install.
 

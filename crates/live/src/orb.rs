@@ -305,6 +305,11 @@ impl OrbView {
         Ok(())
     }
 
+    /// Notices that the desktop has moved behind the glass.
+    pub fn look_behind(&mut self) {
+        self.due.fresh = self.facts.awake && self.look.as_ref().is_some_and(Look::has_news);
+    }
+
     fn point(&self) -> Point {
         let (x, y) = self.at();
         Point::new(x as i32, y as i32)

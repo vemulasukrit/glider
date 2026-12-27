@@ -477,6 +477,7 @@ impl Runner {
                 Some(task) => Todo::Agent(task.to_string()),
                 None => return Err(Report::failed("write: use agent {\"task\":\"everything it must know\"}")),
             },
+            Line::Use { tool, input } if tool == "capture" => Todo::Tool(tool.clone(), self.place_for(input, view)?),
             Line::Use { tool, input } => Todo::Tool(tool.clone(), input.clone()),
             Line::Expect { cond: Cond::Time(words) } | Line::Until { cond: Cond::Time(words), .. } if let Err(open) = self.timer(words, Duration::ZERO) => return Err(Report::failed(open.why())),
             Line::Expect { cond } => Todo::Wait { cond: cond.clone(), limit: Some(SOON) },
@@ -511,6 +512,26 @@ impl Runner {
         let part = if whole { 88 } else { 60 };
         let (w, h) = (work.w * part / 100, work.h * part / 100);
         Area::new(work.x + (work.w - w) / 2, work.y + (work.h - h) / 2, w, h)
+    }
+
+    /// The model names a place as it sees it. The tool needs the same place on the desktop.
+    fn place_for(&self, input: &Value, view: &View) -> Result<Value, Report> {
+        let mut input = input.clone();
+        let at = match &input["at"] {
+            Value::String(at) => at.trim().to_string(),
+            Value::Number(n) => n.to_string(),
+            _ => return Ok(input),
+        };
+        let numbers: Vec<i32> = at.trim_start_matches('@').split(',').filter_map(|n| n.trim().parse().ok()).collect();
+        let area = match numbers[..] {
+            [x, y, w, h] => to_desktop(view.picture.as_deref(), Part { x, y, w, h }),
+            [n] => view.scene.items.iter().find(|i| i64::from(i.id) == i64::from(n)).map(|i| i.area),
+            _ if at.is_empty() => return Ok(input),
+            _ => None,
+        };
+        let a = area.filter(|a| !a.is_empty()).ok_or_else(|| Report::failed("that place is not known. Look first, then \"at\":\"14\" or \"at\":\"@x,y,w,h\""))?;
+        input["area"] = serde_json::json!([a.x, a.y, a.w, a.h]);
+        Ok(input)
     }
 
     fn paint(&self, input: &Value, view: &View) -> Result<Todo, Report> {

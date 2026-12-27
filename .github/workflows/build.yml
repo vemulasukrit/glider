@@ -1,5 +1,5 @@
-# After a change to the program this builds Glider.exe and puts it into the add-on. Everybody with automatic
-# updates then gets it, so only merge what you have read.
+# After a change to the program this builds it for both kinds of Windows PCs and puts it into the add-on. Everybody with
+# automatic updates then gets it, so only merge what you have read.
 name: Build Glider
 
 on:
@@ -11,11 +11,17 @@ on:
 concurrency: build
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: windows-latest, file: Glider.exe }
+          - { on: windows-11-arm, file: Glider-arm64.exe }
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -23,16 +29,35 @@ jobs:
         run: cargo test --locked -p glider-brain -p glider-core
       - name: Build
         shell: bash
+        env:
+          FILE: ${{ matrix.file }}
         run: |
           export RUSTFLAGS="-C target-feature=+crt-static"
           cargo build --locked --release -p glider --bin glider
-          cp target/release/glider.exe addon/glider/bin/Glider.exe
+          mkdir out && cp target/release/glider.exe "out/$FILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: out
+
+  # A PC with an ARM processor also runs the usual program, so one that did not build holds up nobody else.
+  ship:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: addon/glider/bin
+          merge-multiple: true
       - name: Put it into the add-on
-        shell: bash
         run: |
           git config user.name "Sukrit Kumar Vemula"
           git config user.email "sukritvemula@arkemis.space"
-          git add addon/glider/bin/Glider.exe
-          git diff --cached --quiet || git commit -m "Build Glider.exe"
+          git add addon/glider/bin/*.exe
+          git diff --cached --quiet || git commit -m "Build Glider for Windows"
           git pull --rebase
           git push

@@ -193,6 +193,12 @@ pub fn now() -> SYSTEMTIME {
     unsafe { GetLocalTime() }
 }
 
+/// The moment as the name of a file.
+pub fn now_as_name() -> String {
+    let t = now();
+    format!("{}-{:02}-{:02} {:02}.{:02}.{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
 /// A moment in local time, with the summer-time rule that was valid on that day.
 pub fn local(moment: SystemTime) -> Option<SYSTEMTIME> {
     // Windows counts in tenths of a microsecond since the year 1601.

@@ -30,14 +30,6 @@ fn glass(c: &mut Canvas, bar: Rect, radius: f32, bead: (f32, f32, f32)) {
         bar_radius: radius,
         bead,
         melt_bead: 13.0,
-        tint: Color::hex(0xFBFAF9),
-        smoke: (0.56, 0.80),
-        blur: 7.0,
-        bend: 11.0,
-        edge: 10.0,
-        shadow: 0.24,
-        seep: [Color::CLEAR, Color::CLEAR],
-        frost: Color::WHITE.a(0.45),
         ..Glass::default()
     });
 }

@@ -2,6 +2,7 @@
 //! as four tools. And the rules for what needs the user's yes, in [`risk`].
 
 mod ask;
+mod capture;
 mod clipboard;
 mod files;
 mod pc;
@@ -21,6 +22,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use ask::Ask;
+pub use capture::CaptureDeck;
 use files::places::Places;
 use files::{Covers, Files};
 

@@ -52,19 +52,19 @@ pub fn icon_button<M>(pic: Pic, tip: &str, m: M) -> View<M> {
         .press(m)
 }
 
-/// Words on light glass.
-pub const COAL: Color = Color::hex(0x0B0E14);
-pub const COAL2: Color = Color([0.043, 0.055, 0.078, 0.62]);
+/// Words on liquid glass, dark or light, whatever can be read there.
+pub const COAL: Color = Color::ON_GLASS;
+pub const COAL2: Color = COAL.a(0.66);
 
-/// The small round stop button: black, with a soft white square.
+/// The small round stop button: a spot of ink with a soft square.
 pub fn stop_button<M>(m: M) -> View<M> {
-    row([gap(5.6).round(1.8).fill(Color::WHITE)])
+    row([gap(5.6).round(1.8).fill(Color::OFF_GLASS)])
         .size(15.0, 15.0)
         .center()
         .middle()
         .round(7.5)
-        .fill(Color::hex(0x07080B))
-        .hover(Color::hex(0x2A2F3A))
+        .fill(COAL)
+        .hover(COAL.a(0.80))
         .squeeze(0.88)
         .tip("Stop  Esc Esc")
         .press(m)

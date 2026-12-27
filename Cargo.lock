@@ -1204,6 +1204,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "glider-core",
+ "jpeg-encoder",
  "roxmltree",
  "serde",
  "serde_json",

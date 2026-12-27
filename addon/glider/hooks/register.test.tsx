@@ -33,10 +33,11 @@ test('the orb is always full of colour, and looks different while it listens', (
 })
 
 /** The app with a program that runs until `leave` is called. */
-function app(on: Parameters<Parameters<typeof test>[2]>[1], where: string) {
-  const env: Record<string, string> = { CLAUDE_CODE_ENTRYPOINT: where, OS: 'Windows_NT' }
+function app(on: Parameters<Parameters<typeof test>[2]>[1], where: string, more: Record<string, string> = {}, files: string[] = []) {
+  const env: Record<string, string> = { CLAUDE_CODE_ENTRYPOINT: where, OS: 'Windows_NT', ...more }
   const seen = { opened: [] as string[][], sent: [] as string[], leave: (_code: number) => {}, time: 0 }
   on('env.get', (_, e) => ({ value: env[e.name] }))
+  on('fs.exists', (_, e) => ({ value: files.some(f => e.path.replaceAll('\\', '/').endsWith(f)) }))
   on('command.register', () => ({ value: { command: 'glider' } }))
   on('agent.register', () => ({ value: { agent: 'glider:helper' } }))
   on('clock.now', () => ({ value: (seen.time += 10_000) }))
@@ -68,6 +69,20 @@ test('its sign is there from the start, and nothing begins before the first pres
   expect(seen.opened[0]).not.toContain('--show')
   await soon(() => seen.sent.length > 0)
   expect(seen.sent).toEqual(['{"order":"show"}'])
+})
+
+test('a PC with an ARM processor gets its own program, if there is one', { timeoutMs: 30_000 }, async ($, on) => {
+  const seen = app(on, 'claude-desktop', { PROCESSOR_IDENTIFIER: 'ARMv8 (64-bit) Family 8 Model 1' }, ['/bin/Glider-arm64.exe'])
+  await $.session.start(START)
+  await soon(() => seen.opened.length > 0)
+  expect(seen.opened[0]![0]).toMatch(/Glider-arm64\.exe$/)
+})
+
+test('every other PC gets the usual one', { timeoutMs: 30_000 }, async ($, on) => {
+  const seen = app(on, 'claude-desktop', { PROCESSOR_IDENTIFIER: 'Intel64 Family 6 Model 154' }, ['/bin/Glider-arm64.exe'])
+  await $.session.start(START)
+  await soon(() => seen.opened.length > 0)
+  expect(seen.opened[0]![0]).toMatch(/\/Glider\.exe$/)
 })
 
 test('it is not there outside the desktop app', { timeoutMs: 30_000 }, async ($, on) => {

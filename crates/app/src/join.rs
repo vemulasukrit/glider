@@ -12,7 +12,7 @@ use glider_eyes::ScreenEyes;
 use glider_hands::{DeskHands, HandsOptions};
 use glider_link::inside::Inside;
 use glider_live::{Link, News, Options};
-use glider_tools::PcDeck;
+use glider_tools::{CaptureDeck, PcDeck};
 use glider_ui::Pic;
 use glider_voice::{Better, Exact, Voice, Warm};
 use tokio::runtime::Runtime;
@@ -30,7 +30,8 @@ pub async fn lend() -> Result<()> {
 /// Everything that can be switched off on the tools page.
 ///
 /// `inside` the Claude app files, commands and code are the app's own work.
-fn tools(settings: &Settings, link: &Link, inside: bool) -> Switches {
+fn tools(settings: &Settings, link: &Link, eyes: &ScreenEyes, inside: bool) -> Switches {
+    let taken: Arc<dyn Deck> = Arc::new(CaptureDeck::new(Arc::new(eyes.clone())));
     let pc: Arc<dyn Deck> = Arc::new(PcDeck::new(settings));
     let judge = Arc::new(|words: &str| glider_tools::risk::press(words, "browser").map(|r| glider_tools::risk::approval(r, words)));
     let web: Arc<dyn Deck> = Arc::new(glider_live::WebDeck::new(link.clone(), judge));
@@ -51,6 +52,7 @@ fn tools(settings: &Settings, link: &Link, inside: bool) -> Switches {
     }
     all.add("clipboard", "On this PC", Pic::Copy, "Clipboard", "Copy and paste between programs", pc.clone(), &["clipboard"])
         .add("pc", "On this PC", Pic::Tune, "Sound, light and music", "The small controls of Windows", pc, &["pc"])
+        .add("capture", "On this PC", Pic::Eye, "Photos, clips and camera", "Pictures of the screen as files. The camera asks first", taken, &["capture"])
         .add("browser", "On this PC", Pic::Globe, "Browser", "Its own, beside the chat, with its own sign-ins", web, &["browser"])
         .done()
 }
@@ -112,7 +114,7 @@ pub fn app(rt: &Runtime, link: Link, news: Receiver<News>, how: How) -> Result<(
     eyes.set_private(Arc::new(move || secret.private_areas()));
 
     let _inside = rt.enter();
-    let switches = tools(&settings, &link, alone);
+    let switches = tools(&settings, &link, &eyes, alone);
     ready("tools");
     // Voice and brain need each other. Voice comes first and gets the brain a moment later;
     // nobody has spoken by then.

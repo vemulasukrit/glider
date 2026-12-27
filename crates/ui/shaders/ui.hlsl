@@ -139,7 +139,7 @@ float4 pre(float4 c) { return float4(c.rgb * c.a, c.a); }
 // points[0] panel rect, [1] panel radii, [2] bead cx cy r wobble,
 // points[3] flow panel, flow bead, wobble phase, bead lens strength
 // points[4], [5] two colours that seep in from the edge (alpha = strength)
-// points[6] the pale frost right at the edge (alpha = strength)
+// points[6] the area whose brightness decides between light and dark glass
 
 struct Body { float d; float bead; };
 
@@ -183,6 +183,8 @@ Body glassBody(float2 p, Inst i)
     }
     return o;
 }
+
+static const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
 
 float3 desk(float2 px, float lod)
 {
@@ -241,15 +243,42 @@ float4 lens(float2 p, Inst i)
     return over(under, float4(col, 1) * cover);
 }
 
+// Liquid glass has no colour of its own. Over something bright it is light with dark words, over something
+// dark it is dark with light words. The whole body and every word on it look at the same few spots, so they
+// always agree. 0 = light glass, 1 = dark glass.
+float nightOf(float4 area)
+{
+    if (backSize.x <= 1) return 0;
+    float lod = clamp(log2(max(area.w, 8)) - 0.5, 0, 7);
+    float lum = 0;
+    [unroll] for (int s = 0; s < 5; s++)
+    {
+        float2 at = origin + area.xy + area.zw * float2(0.1 + 0.2 * s, 0.5);
+        lum += dot(desk(at, lod), LUMA) * 0.2;
+    }
+    return 1 - smoothstep(0.40, 0.46, lum);
+}
+
+// Words on glass carry a negative red instead of a colour: -1 is the ink, -2 its opposite. Green says which glass.
+float4 inkOf(float4 c)
+{
+    if (c.r >= 0) return c;
+    float night = c.g > 0.5 ? nightOf(points[(uint)(c.g - 0.5)]) : 0;
+    float3 dark = float3(0.043, 0.055, 0.078), pale = float3(0.985, 0.98, 0.975);
+    return float4(lerp(dark, pale, c.r < -1.5 ? 1 - night : night), c.a);
+}
+
 float4 glass(float2 p, Inst i)
 {
-    // extra: x edge width, y bend px, z centre blur px, w shadow strength
+    // extra: x rim width px, y bend px, z blur px of the middle, w shadow strength
+    // fill0: a colour that somebody asked for (alpha = strength)
     Body b0 = glassBody(p, i);
     float d = b0.d;
 
-    float2 drop = float2(0, 5 * scale);
-    float sh = i.extra.w * gauss_edge(max(glassBody(p - drop, i).d, 0) + 2 * scale, 9 * scale) * 1.3;
-    float4 under = float4(0, 0, 0, saturate(sh));
+    // Two shadows: a close one that holds it to the page, a wide one that lifts it off.
+    float near_ = gauss_edge(max(glassBody(p - float2(0, 1.5 * scale), i).d, 0), 2.6 * scale);
+    float far_ = gauss_edge(max(glassBody(p - float2(0, 7 * scale), i).d, 0) + 2 * scale, 11 * scale);
+    float4 under = float4(0, 0, 0, saturate(i.extra.w * (0.55 * near_ + 1.15 * far_)));
 
     float cover = saturate(0.5 - d);
     if (cover <= 0) return under;
@@ -258,69 +287,69 @@ float4 glass(float2 p, Inst i)
     float2 g = float2(glassBody(p + float2(e, 0), i).d - glassBody(p - float2(e, 0), i).d,
                       glassBody(p + float2(0, e), i).d - glassBody(p - float2(0, e), i).d);
     float2 n = g / max(length(g), 1e-4);
+    float steady = saturate(length(g) / (2 * e)); // 0 on the ridge where two sides meet
 
-    float beadR = points[i.pts.x + 2].z;
-    float lens = points[i.pts.x + 3].w;
-    float band = lerp(i.extra.x, max(beadR, 1), b0.bead);
-    float u = saturate(1 + d / max(band, 1));      // 1 at the rim, 0 inside
-    float bend = pow(u, lerp(2.3, 1.7, b0.bead)) * lerp(i.extra.y, beadR * lens, b0.bead);
+    // The rim is a quarter of a circle, like a drop lying on the page: flat in the middle, steep at the end.
+    float band = max(i.extra.x, 1);
+    float u = saturate(1 + d / band);
+    float hill = 1 - sqrt(saturate(1 - u * u));
+    float bend = hill * i.extra.y * steady;
 
+    float night = nightOf(points[i.pts.x + 6]);
     float2 at = origin + p;
     float3 col;
-    float lum;
     if (backSize.x > 1)
     {
-        float blur = lerp(i.extra.z, 0.0, max(u * u, b0.bead * 0.85));
-        // The three colours bend by slightly different amounts, like real glass.
-        float split = lerp(0.07, 0.018, b0.bead);
-        float3 red  = deskSoft(at - n * bend * (1 - split), blur);
-        float3 grn  = deskSoft(at - n * bend, blur);
-        float3 blu  = deskSoft(at - n * bend * (1 + split), blur);
-        col = float3(red.r, grn.g, blu.b);
-        lum = dot(desk(at, 5), float3(0.2126, 0.7152, 0.0722));
+        float blur = i.extra.z * (1 - smoothstep(0.10, 0.75, u));
+        // The colours bend by slightly different amounts, so the rim has a breath of a rainbow.
+        float2 r0 = at - n * bend * 0.90, r1 = at - n * bend, r2 = at - n * bend * 1.10;
+        col = float3(deskSoft(r0, blur).r, deskSoft(r1, blur).g, deskSoft(r2, blur).b);
+
+        // Clear, but calm: what lies behind keeps its colour and its shape and only loses contrast, and only as far
+        // as the words need it. Nothing is laid over it, so it never looks like milk.
+        float3 calm = desk(r1, 4.6 + log2(max(scale, 0.5)));
+        float lum = dot(calm, LUMA);
+        float3 light_ = lerp(calm, 1, saturate((0.78 - lum) / max(1 - lum, 0.02)) * 0.94 + 0.05);
+        float3 dark_ = calm * min(1, 0.17 / max(lum, 0.02)) + 0.020;
+        float3 ground = lerp(light_, dark_, night);
+        float grey = dot(ground, LUMA);
+        ground = lerp(grey.xxx, ground, 1.35);
+        float3 quiet = ground + (col - calm) * lerp(0.24, 0.20, night);
+        float clear = smoothstep(0.30, 0.95, u);
+        col = lerp(quiet, col, clear * 0.86);
     }
     else
     {
-        col = float3(0.16, 0.165, 0.175);
-        lum = 0.35;
+        // Nobody can see the desktop, for example while it is being recorded.
+        col = 0.955 - 0.05 * hill;
     }
+    col = lerp(col, i.fill0.rgb, i.fill0.a * (1 - 0.45 * hill));
 
-    // Colours behind stay rich instead of turning grey.
-    float grey = dot(col, float3(0.2126, 0.7152, 0.0722));
-    col = saturate(lerp(grey.xxx, col, 1.32));
-
-    // Smoke the glass only as much as white words need to stay readable. The
-    // thick edge stays clear, so you can see it bend what is behind it.
-    float smoke = lerp(i.fill0.a, i.fill1.a, smoothstep(0.10, 0.85, lum));
-    smoke *= lerp(1, 0.70, b0.bead);
-    smoke *= 1 - 0.62 * pow(u, 2.6);
-    col = lerp(col, i.fill0.rgb, smoke);
-    // On dark pages the glass is a touch lighter than the page, so it still reads as an object.
-    col += 0.030 * (1 - smoothstep(0.0, 0.40, lum));
-
-    // Frost: colour seeps in from the edge and melts into the dark middle, and the
-    // edge itself fades to a pale tint. The middle stays calm for the words.
-    float4 ga = points[i.pts.x + 4], gb = points[i.pts.x + 5], fr = points[i.pts.x + 6];
+    // A question warms the glass from its edge.
+    float4 ga = points[i.pts.x + 4], gb = points[i.pts.x + 5];
     float deep = max(-d, 0) / scale;
     float across = 0.5 + 0.5 * sin(p.x / scale * 0.0105 + p.y / scale * 0.017 + time * 0.35);
     float4 seep = lerp(ga, gb, across);
-    float2 sway = float2(p.x / scale * 0.021 - time * 0.22, p.y / scale * 0.034 + time * 0.17);
-    float drift = 0.5 + 0.5 * sin(sway.x + 1.3 * sin(sway.y + 0.7 * sin(sway.x * 1.7)));
-    float reach = 0.86 * exp(-pow(deep / 10.0, 1.25)) + 0.10 + 0.46 * drift * drift;
-    col = lerp(col, seep.rgb, saturate(seep.a * reach));
-    col = lerp(col, lerp(fr.rgb, seep.rgb, 0.18), fr.a * exp(-pow(deep / 3.6, 1.15)));
+    col = lerp(col, seep.rgb, saturate(seep.a * (0.95 * exp(-pow(deep / 11.0, 1.25)) + 0.12)));
 
-    // Light: a bright rim where the edge faces the light, a fainter one opposite.
-    float2 L = normalize(float2(-0.55, -0.83));
-    float face = dot(n, L);
-    float line_ = saturate(1 - abs(d + 0.75 * scale) / (0.95 * scale));
-    float spec = 0.06 + 0.24 * pow(saturate(face), 2.2) + 0.10 * pow(saturate(-face), 3.0);
-    col += line_ * spec;
-    col += pow(u, 5) * (0.05 + 0.13 * saturate(face));
-    col -= pow(u, 3) * 0.05 * saturate(-face);
+    // Light. The lamp wanders a little, so the rim is never quite still.
+    float turn = -2.10 + 0.32 * sin(time * 0.45);
+    float face = dot(n, float2(cos(turn), sin(turn)));
+    float lit = saturate(face), back = saturate(-face);
+    // A hair of light on the very edge: strong towards the lamp, and again opposite, where it leaves the glass.
+    float hair = exp(-pow((deep - 0.55) / 0.62, 2));
+    col += hair * (0.10 + 0.80 * pow(lit, 1.6) + 0.55 * pow(back, 2.6));
+    // Its reflection inside the rim, softer and further in.
+    col += exp(-pow((deep - band / scale * 0.34) / 2.1, 2)) * (0.05 + 0.20 * pow(lit, 2.4) + 0.10 * pow(back, 3)) * lerp(0.8, 1, night);
+    // Where the rim turns away from the light it is darker. This is what shows glass on a white page.
+    float shade = (pow(u, 2.6) * (0.13 + 0.15 * (1 - lit) * (1 - back)) + 0.16 * exp(-pow((deep - 1.7) / 1.0, 2))) * (1 - hair);
+    col *= 1 - shade * lerp(1, 0.6, night);
+    // A soft sheen that slides over the upper half.
+    float top = saturate(1 - deep / 9.0) * lit * lit;
+    col += top * lerp(0.05, 0.07, night);
 
     // Fine grain hides colour banding.
-    col += (hash(floor(at) + frac(time) * 7.0) - 0.5) * 0.012;
+    col += (hash(floor(at) + frac(time) * 7.0) - 0.5) * 0.010;
 
     float4 body = float4(saturate(col), 1) * cover;
     return body + under * (1 - cover);
@@ -413,6 +442,40 @@ float3 orbEdge(float3 col, float2 u, float d, float r, float px, float up, float
     return lerp(col, shade * 0.62, dark * lerp(0.80, 0.42, saturate(0.5 + 0.5 * up)));
 }
 
+// The petals are clear clay glass. The desktop shines through them: turned round at the rim as in a thick lens,
+// and coloured by the glass, so they are never empty and never quite the same on two pages.
+// `h` runs from 0 at the outline to 1 where the glass is flat, `n` points outwards.
+float3 orbClear(float3 col, float2 at, float2 u, float2 n, float h, float r, float t, float much, float3 shade, float3 body, float3 glow, float3 pale)
+{
+    if (backSize.x <= 1) return col;
+    float away = 1 - h;
+    float2 to = u * r * 0.22 + n * r * 1.10 * away * away;
+    float blur = 0.9 * scale;
+    float3 seen = float3(deskSoft(at - to * 0.88, blur).r, deskSoft(at - to, blur).g, deskSoft(at - to * 1.12, blur).b);
+    float mean = dot(desk(at, 5.5), LUMA), lum = dot(seen, LUMA);
+    // What is behind becomes light and dark clay, with a breath of its own colour.
+    float tone = saturate(0.47 + (lum - mean) * 2.3 + (mean - 0.5) * 0.26);
+    float3 clay = tone < 0.5 ? lerp(shade, body, tone * 2) : lerp(body, lerp(glow, pale, 0.35), tone * 2 - 1);
+    clay = lerp(clay, clay * (0.45 + 0.75 * seen / max(max(seen.r, seen.g), max(seen.b, 0.12))), 0.46);
+    return lerp(col, clay, much * lerp(0.86, 0.74, h));
+}
+
+// Light on the wet surface: a crisp streak towards the lamp, and light that gathers where it leaves the glass.
+// `outer` is 0 in the seams between the petals, so all four stay one piece.
+float3 orbShine(float3 col, float2 n, float h, float fine, float t, float outer, float3 glow, float3 pale)
+{
+    float turn = -2.12 + 0.30 * sin(t * 0.5);
+    float face = dot(n, float2(cos(turn), sin(turn)));
+    float gather = exp(-pow((h - 0.40) / 0.26, 2)) * pow(saturate(-face), 1.6);
+    col += glow * gather * 0.34 * outer;
+    float streak = exp(-pow((h - 0.46) / 0.075, 2)) * smoothstep(0.70, 0.98, face);
+    col = lerp(col, float3(1, 1, 1), streak * 0.85 * outer);
+    // On small petals the hair is never thinner than a pixel can show.
+    float hair = exp(-pow((h - 0.030 - fine) / max(0.050, fine), 2));
+    col = lerp(col, float3(1, 1, 1), hair * (0.10 + 0.75 * pow(saturate(face), 1.4) + 0.50 * pow(saturate(-face), 2.2)));
+    return col;
+}
+
 // The arrow is a second piece of glass on top: dark in its middle, and at its rim it bends the light behind it.
 // `a` is the distance to its outline, `n` points out of it, `thick` is half its width.
 float3 orbArrow(float3 col, float2 u, float2 n, float a, float r, float thick, float px, float strong,
@@ -468,7 +531,25 @@ float4 orb(float2 p, Inst i)
     float3 col = orbLight(u, t, loud, a2.y, shade, body, glow, pale);
     float ring = sin(length(u) * 8.0 - t * 7.0) * smoothstep(0.15, 0.8, length(u));
     col = lerp(col, pale, saturate(ring) * a1.y * 0.18);
-    col = orbEdge(col, u, d, r, scale, up, shade, body, glow, pale);
+    float seeing = backSize.x > 1 ? awake : 0;
+    float2 n = 0;
+    float h = saturate(max(-d, 0) / (r * 0.36));
+    float outer = smoothstep(0.52, 0.86, length(u));
+    if (seeing > 0)
+    {
+        float2 e = float2(max(r * 0.05, 0.75), 0), no;
+        float2 g = float2(sdPetals(q + e.xy, r, a0.x, a0.y, a2.x, open, melt, no) - sdPetals(q - e.xy, r, a0.x, a0.y, a2.x, open, melt, no),
+                          sdPetals(q + e.yx, r, a0.x, a0.y, a2.x, open, melt, no) - sdPetals(q - e.yx, r, a0.x, a0.y, a2.x, open, melt, no));
+        n = g / max(length(g), 1e-4);
+        // Between the petals the glass is one smooth hill, not a crease.
+        float2 round_ = q / max(length(q), 1e-3);
+        n = normalize(lerp(round_, n, outer) + 1e-5);
+        float hill = lerp(1, h, outer);
+        col = orbClear(col, origin + p, u, n, hill, r, t, seeing, shade, body, glow, pale);
+    }
+    float3 solid = orbEdge(col, u, d, r, scale, up, shade, body, glow, pale);
+    if (seeing > 0) solid = lerp(solid, orbShine(lerp(col, solid, 0.80), n, h, max(0.045, 0.85 * scale / (r * 0.36)), t, outer, glow, pale), seeing);
+    col = solid;
     col = lerp(col, pale, a1.w * 0.45);
 
     float a = signEdge(p, i);
@@ -601,6 +682,8 @@ float4 leak(float2 p, Inst i)
 float4 ps_main(V2P v) : SV_Target
 {
     Inst i = insts[v.id];
+    if (i.fill0.r < 0) i.fill0 = inkOf(i.fill0);
+    if (i.fill1.r < 0) i.fill1 = inkOf(i.fill1);
     float2 p = v.p;
     float4 o = 0;
     uint kind = (uint)(i.params.x + 0.5);

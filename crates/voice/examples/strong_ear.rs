@@ -49,7 +49,7 @@ async fn main() -> anyhow::Result<()> {
         let short: String = p.chars().take(420).collect();
         println!("{:6.2}  << {method} {short}", tape_start.elapsed().as_secs_f32());
     }));
-    how.exact = Some(Exact::real(wire));
+    how.exact = Some(glider_voice::Better::ChatGpt(Exact::real(wire)));
     let _voice = Voice::start(how, Arc::new(move |h| {
         if !matches!(h, Heard::Level(_)) {
             println!("{:6.2}  {h:?}", tape_start.elapsed().as_secs_f32());

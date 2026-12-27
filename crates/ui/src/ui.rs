@@ -12,7 +12,7 @@ use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree, length};
 use crate::canvas::{Canvas, Color, Inst, Rect, Shimmer};
 use crate::edit::{Edit, Step};
 use crate::spring::Spring;
-use crate::text::{Fit, Fonts, Mark, Type};
+use crate::text::{Fit, Fonts, Mark, Shaped, Type};
 use crate::theme;
 use crate::view::{Act, Body, Enter, Field, Key, Pen, Pointer, Scroll, View, Words, key};
 
@@ -763,6 +763,38 @@ impl<M: Clone + 'static> Ui<M> {
         });
         let shown = if w.arrive { self.arrivals(name, w.text.split_whitespace().count()) } else { Vec::new() };
         c.text_toned(&t, area.x, area.y, ink, &w.tones, shimmer, &shown);
+        if w.pen && !shown.is_empty() {
+            self.paint_pen(&t, w.ty.line, name, area, &shown, ink, c);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_pen(&mut self, t: &Shaped, line: f32, name: Key, area: Rect, shown: &[f32], ink: Color, c: &mut Canvas) {
+        const LEAVES: f64 = 0.30;
+        const R: f32 = 3.4;
+        let k = self.scale;
+        let Some(m) = self.mem.get_mut(&name) else { return };
+        // The last word needs a moment to settle. Only then the pen is lifted.
+        let done = m.words.last().map_or(1.0, |t| (self.time - t - 0.10) / LEAVES).clamp(0.0, 1.0) as f32;
+        if done >= 1.0 {
+            return;
+        }
+        let Some(g) = t.glyphs.iter().rev().find(|g| shown.get(g.word as usize).is_none_or(|s| *s > 0.02)) else { return };
+        let row = ((g.y + g.h * 0.5) / k / line).floor().max(0.0);
+        let goal = [(g.x + g.w) / k + R + 3.5, (row + 0.54) * line];
+        let mut at = m.caret;
+        for (s, g) in at.iter_mut().zip(goal) {
+            // A new line is begun, not travelled to.
+            if s.x < 0.0 || (s.x - g).abs() > 60.0 {
+                s.snap(g);
+            }
+            s.to = g;
+            *s = self.step(*s);
+        }
+        self.mem.get_mut(&name).expect("just seen").caret = at;
+        self.moving = true;
+        let r = R * (1.0 - done);
+        c.round(Rect::new(area.x + at[0].x - r, area.y + at[1].x - r, r * 2.0, r * 2.0), r, ink);
     }
 
     fn picked_part(&self, order: u64, len: usize) -> Option<(usize, usize)> {

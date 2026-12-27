@@ -719,7 +719,7 @@ impl Bar {
         ];
     }
 
-    /// One piece of clear light glass, with a small neck that holds the petals.
+    /// One piece of clear liquid glass, with a small neck that holds the petals.
     fn paint_glass(&self, glass: Rect, page: Page, c: &mut Canvas) {
         let [_, body, glow, _] = self.orb.hues().0;
         let warm = if page == Page::Ask { 0.30 } else { 0.0 };
@@ -728,14 +728,7 @@ impl Bar {
             bar_radius: round_of(glass),
             bead: (ANCHOR.0, ANCHOR.1 + self.r.x * 0.25, self.r.x * 0.62),
             melt_bead: 13.0,
-            tint: Color::hex(0xFBFAF9),
-            smoke: (0.64, 0.80),
-            blur: 7.0,
-            bend: 11.0,
-            edge: 10.0,
-            shadow: 0.24,
             seep: [glow.a(warm), body.a(warm * 0.7)],
-            frost: Color::WHITE.a(0.45),
             ..Glass::default()
         });
     }
@@ -757,8 +750,11 @@ impl Bar {
         if below.h > 2.0 {
             let r = (below.h * 0.5).min(18.0);
             let there = (below.h / 24.0).min(1.0);
-            c.shadow(below, r, 14.0, Color::BLACK.a(0.30 * there), true);
-            c.round(below, r, Color::hex(0x07080B).a(there));
+            // Dark glass: exact words and buttons need a calm ground, but its rim still bends what is behind.
+            c.save();
+            c.fade(there);
+            c.glass(&Glass { bar: below, bar_radius: r, tint: Color::hex(0x0B0D12).a(0.84), ..Glass::default() });
+            c.restore();
             if let Some(p) = panel {
                 c.save();
                 c.clip(below, r);

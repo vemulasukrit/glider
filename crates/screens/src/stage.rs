@@ -8,13 +8,14 @@ use glider_core::face::Show;
 use glider_ui::spring::ease_out;
 use glider_ui::theme::*;
 use glider_ui::view::*;
-use glider_ui::{Canvas, Color, Event, Gpu, Hues, Laid, Pic, Rect, Spring, Type, Ui};
+use glider_ui::{Canvas, Color, Event, Glass, Gpu, Hues, Laid, Pic, Rect, Spring, Type, Ui};
 
 use crate::art::{Art, Tool, Work};
 use crate::fly::{Glider, Landing, News};
 use crate::ink::{self, Pen, Stroke};
 use crate::orb::Beat;
 use crate::paint::Painting;
+use crate::parts::COAL;
 
 type Spot = (f32, f32);
 
@@ -24,8 +25,6 @@ const WIDEST: f32 = 330.0;
 const LINE: f32 = 2.0;
 /// How far a bubble keeps away from what it talks about.
 const APART: f32 = 14.0;
-/// Words Glider says on the screen: white on plain black.
-const BLACK: Color = Color::hex(0x07080B);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tap {
@@ -612,6 +611,12 @@ impl Stage {
         self.marks.iter().filter(|m| m.near.to > 0.5).map(|m| cross(m.covers())).collect()
     }
 
+    /// Everything made of glass that is on the screen now, for the copy of the desktop behind it.
+    pub fn glass(&self) -> Option<Rect> {
+        let all = self.marks.iter().filter_map(|m| m.bubble.as_ref()).filter(|b| b.placed);
+        all.map(|b| now(b).union(Rect::new(b.at[0].to, b.at[1].to, b.at[2].to, b.at[3].to))).reduce(Rect::union)
+    }
+
     /// A click on one of those spots.
     pub fn click(&mut self, x: f32, y: f32) {
         if let Some(id) = self.marks.iter().rev().find(|m| m.near.to > 0.5 && cross(m.covers()).grow(3.0).contains(x, y)).map(|m| m.id) {
@@ -628,8 +633,8 @@ impl Stage {
 
     fn talk(&self, id: u32, text: &str) -> View<Tap> {
         let ty = self.style();
-        let ink = self.taste.bubble.unwrap_or(BLACK).readable_ink();
-        row([words(text.to_owned(), ty).name(("words", id)).arrive().ink(ink).max_w(WIDEST * self.taste.size)]).pad2(10.0, 16.0)
+        let ink = self.taste.bubble.map_or(COAL, Color::readable_ink);
+        row([words(text.to_owned(), ty).name(("words", id)).arrive().pen().ink(ink).max_w(WIDEST * self.taste.size)]).pad2(10.0, 16.0)
     }
 
     /// Finds the best free place next to something.
@@ -697,13 +702,12 @@ impl Stage {
                 c.restore();
             }
         }
-        for m in &self.marks {
+        for n in 0..self.marks.len() {
+            let m = &self.marks[n];
+            // The words belong to the glass that was painted last, so each note is painted whole.
             if let Some(b) = &m.bubble {
                 self.paint_bubble(b, c);
             }
-        }
-        for n in 0..self.marks.len() {
-            let m = &self.marks[n];
             if let (Some(b), Some(l), true) = (&m.bubble, laid.get(&m.id), m.is_open()) {
                 let area = now(b);
                 c.save();
@@ -824,8 +828,8 @@ impl Stage {
         let round = r.h.min(40.0) * 0.5;
         c.save();
         c.fade((grown * 3.0).min(1.0));
-        c.shadow(Rect::new(r.x, r.y + 3.0, r.w, r.h), round, 9.0, Color::BLACK.a(0.26), true);
-        c.round(r, round, self.taste.bubble.unwrap_or(BLACK));
+        let tint = self.taste.bubble.map_or(Color::CLEAR, |b| b.a(0.86));
+        c.glass(&Glass { bar: r, bar_radius: round, tint, ..Glass::default() });
         c.restore();
     }
 

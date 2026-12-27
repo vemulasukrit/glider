@@ -447,6 +447,33 @@ impl Deck for Knobs {
     }
 }
 
+/// Remembers which part of the desktop it was sent to.
+struct Lens(Mutex<Vec<serde_json::Value>>);
+
+#[async_trait::async_trait]
+impl Deck for Lens {
+    fn tools(&self) -> Vec<Tool> {
+        vec![Tool { name: "capture".into(), about: "Films a part of the screen.".into(), schema: serde_json::json!({"type": "object"}) }]
+    }
+    async fn call(&self, _: &str, input: serde_json::Value, _: &Stop) -> CallResult {
+        self.0.lock().unwrap().push(input["area"].clone());
+        CallResult { text: "Saved.".into(), ..CallResult::default() }
+    }
+}
+
+/// The model says "number 2", the tool needs dots of the desktop. A place that is not there is never guessed.
+#[tokio::test(start_paused = true)]
+async fn a_picture_is_taken_of_the_thing_that_was_named() {
+    let deck = Arc::new(Lens(Mutex::default()));
+    let mut item = item(2, Kind::Image, "Chart");
+    item.area = Area::new(40, 60, 300, 200);
+    let answers = ["use capture {\"do\":\"clip\",\"at\":\"2\"}\nuse capture {\"do\":\"photo\"}\nuse capture {\"do\":\"photo\",\"at\":\"77\"}", "done \"Ready\""];
+    let s = stage_with(page(vec![item]), answers.map(Turn::says).into(), vec![deck.clone()]);
+    s.ask("film the chart and photograph the screen").await;
+    s.wait(3000).await;
+    assert_eq!(*deck.0.lock().unwrap(), [serde_json::json!([40, 60, 300, 200]), serde_json::Value::Null], "{:?}", s.told());
+}
+
 /// A web page or Windows Settings, where Ctrl+Z does nothing.
 fn page(items: Vec<Item>) -> Scene {
     window("chrome", "Inbox (3) - sam@example.com - Gmail", items)
