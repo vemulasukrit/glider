@@ -43,6 +43,14 @@ pub struct Seek {
 pub trait Ask: Send + 'static {
     fn at(&self, p: Point) -> Option<isize>;
     fn about(&self, id: isize) -> Option<Found>;
+    /// It is on the screen: not minimised, not on another desktop.
+    fn is_there(&self, _id: isize) -> bool {
+        true
+    }
+    /// Another window lies over this spot of it.
+    fn is_under(&self, _id: isize, _p: Point) -> bool {
+        false
+    }
 }
 
 impl Seek {
@@ -237,6 +245,13 @@ mod real {
             let buttons = attribute::<RECT>(id, DWMWA_CAPTION_BUTTON_BOUNDS).map_or(0, |r| r.right - r.left);
             let area = area(id);
             Some(Found { id, area, shut, buttons, covered: !shut && is_covered(id, edge(area, buttons)) })
+        }
+
+        fn is_there(&self, id: isize) -> bool {
+            !is_hidden(id) && !unsafe { IsIconic(hwnd(id)) }.as_bool()
+        }
+        fn is_under(&self, id: isize, p: Point) -> bool {
+            is_covered(id, p)
         }
     }
 }

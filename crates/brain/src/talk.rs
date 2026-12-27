@@ -37,8 +37,8 @@ each \"Name\" do LINE   for every control with this name; \"it\" is the one: eac
 wake \"why\"            only behind do: tells you that it happened
 look [T|@x,y,w,h]     a sharp picture of a part, for tiny text. The whole screen comes by itself; the answer ends here
 find \"words\"          search controls that are not in the list; the answer ends here
-arrow T \"label\"  circle T \"label\"  underline T  spotlight T  step 1 T \"text\"  bubble \"text\" [T]  clear
-Marks go by themselves when the page changes.
+bubble \"text\" T   arrow T [\"text\"]  circle T [\"text\"]  underline T  spotlight T  step 1 T \"text\"  clear
+What you say about a thing goes beside it, and follows it.
 style bubble #202020 ink white size 1.5
 paint [@x,y,w,h] \"short name\" \"what to paint\" [like \"file\"]   an original photo you build, rough after 40 s, also as a file: \
 people, animals, places, things, never SVG. Write like a photographer: exact kind, real place and hour, lens, one real light, traces of use. \
@@ -46,7 +46,7 @@ like = pictures to study, never copied (search words, file, @x,y,w,h): only if t
 repaint [@x,y,w,h] \"what is new there\"   changes your last picture. With @ only that part
 draw [@x,y,w,h] [pen|pencil] <<  then SVG, then >> on its own line: signs, sketches, diagrams. Diagrams like a rich textbook \
 plate: gradients, light, depth, cutaways, 40+ shapes, big things first; no label on a line
-say \"text\"            shown under the orb, never spoken aloud. Two short sentences at most, if needed
+say \"text\"            your answer, written on the screen. As short as will do; \\n = new line, \"- \" = point
 ask \"question\" [\"a\" \"b\"]   ends the answer
 use TOOL {json}       a tool from a help card
 use browser {\"do\":\"search\",\"to\":\"words\"}   looks something up, results and pages in one answer, and leaves the user's screen alone. \

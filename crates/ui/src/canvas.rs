@@ -179,6 +179,13 @@ impl Default for Glass {
     }
 }
 
+impl Glass {
+    /// Not glass at all: a calm, even sheet that is light or dark like the page around it.
+    pub fn sheet(bar: Rect, bar_radius: f32) -> Glass {
+        Glass { bar, bar_radius, edge: 0.0, bend: 0.0, blur: 0.0, shadow: 0.20, ..Glass::default() }
+    }
+}
+
 /// Looks of a solid piece of glass.
 #[derive(Clone, Copy, Debug)]
 pub struct Gem {

@@ -282,6 +282,10 @@ struct Task {
     waits: bool,
     /// What the user was told last.
     told: String,
+    /// It has shown something, so what earlier tasks left on the screen is gone.
+    answered: bool,
+    /// Nothing happened since it was told. What is said now belongs to the same answer.
+    goes_on: bool,
     /// The last answer of the model was nothing but words for the user.
     was_told: bool,
     typed: String,
@@ -1122,11 +1126,13 @@ impl Live {
         if !ran.is_empty() {
             self.tell_later(format!("Before that, ran: {ran}"));
         }
+        self.answers();
         self.end(Over::Done);
         self.status(Status::Done { text: text.to_string(), seconds, cost });
     }
 
     fn trouble(&mut self, what: &str, fix: &str) {
+        self.answers();
         self.speak(what);
         self.end(Over::Failed);
         self.status(Status::Trouble { what: what.into(), fix: fix.into() });

@@ -729,7 +729,7 @@ impl Live {
         }
         self.drawn = false;
         self.marks.clear();
-        self.body().face.show(Placed { show: Show::Clear, area: None });
+        self.body().face.show(Placed { show: Show::Clear, area: None, key: 0 });
         if self.task.is_none() {
             self.status(Status::Idle);
         }
@@ -746,7 +746,8 @@ impl Live {
     }
 
     fn doze(&mut self) {
-        self.awake.send_replace(false);
+        // Notes that are still on the screen are looked after.
+        self.awake.send_replace(!self.marks.is_empty());
         self.lately.clear();
         self.dozing = true;
         self.half = None;
@@ -818,6 +819,8 @@ impl Live {
             failed_on: None,
             untouched: true,
             told: String::new(),
+            answered: false,
+            goes_on: false,
             waits: false,
             was_told: false,
             typed: String::new(),

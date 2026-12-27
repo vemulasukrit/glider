@@ -389,6 +389,9 @@ impl Face for Stagehand {
     fn show(&self, what: Placed) {
         self.note(format!("show {:?}", what.show));
     }
+    fn whereabouts(&self, _: u32, now: glider_core::face::Whereabouts) {
+        self.note(format!("note is {now:?}"));
+    }
     fn spend(&self, _: Spend) {}
     fn fly(&self, to: Point, press: bool) -> u32 {
         self.note(format!("pointer to {},{}{}", to.x, to.y, if press { "" } else { " (only points)" }));

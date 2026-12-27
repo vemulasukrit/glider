@@ -43,12 +43,17 @@ fn main() {
         ("press", near(places.send, 150.0, 200.0, 420.0, 300.0), Box::new(|s, p| { s.fly(p.send.center(), true); }), 0.69),
         ("circle", near(places.free, 300.0, 110.0, 420.0, 300.0), Box::new(|s, p| { s.show(&Show::Circle { on: t(), label: None }, Some(p.free)); }), 2.6),
         ("arrow", near(places.send, 90.0, 190.0, 420.0, 300.0), Box::new(|s, p| { s.show(&Show::Arrow { to: t(), label: None }, Some(p.send)); }), 2.6),
+        ("label", near(places.free, 300.0, 110.0, 420.0, 300.0), Box::new(|s, p| { s.show(&Show::Circle { on: t(), label: Some("Maya is free here".into()) }, Some(p.free)); }), 2.6),
         ("read", near(places.line, 60.0, 90.0, 420.0, 300.0), Box::new(|s, p| { s.highlight(p.line); s.show(&Show::Say { text: "Any time after 3 works for Maya".into(), near: Some(t()) }, Some(p.line)); }), 2.8),
-        ("ask", near(places.send, 190.0, 200.0, 420.0, 300.0), Box::new(|s, p| { s.ask("Send this to maya@kite.in?\nFriday plans\nSay yes or no.", p.send); }), 2.6),
+        ("ask", near(places.send, 190.0, 200.0, 420.0, 300.0), Box::new(|s, p| { s.ask("Send this to maya@kite.in?\nFriday plans\nSay yes or no.", Some(p.send)); }), 2.6),
         ("light", near(places.free, 300.0, 140.0, 420.0, 300.0), Box::new(|s, p| { s.show(&Show::Spotlight { on: t() }, Some(p.free)); s.show(&Show::Say { text: "This hour is empty".into(), near: Some(t()) }, Some(p.free)); }), 2.6),
     ];
+    let px = s.gpu.read_back(&desk.now.tex, 0, 0, W, H).unwrap();
+    let gray: Vec<u8> = px.chunks_exact(4).map(|p| ((p[0] as u32 + p[1] as u32 * 2 + p[2] as u32) / 4) as u8).collect();
+    let ground = glider_screens::room::Ground::of(&gray, (W as usize, H as usize), 8.0 * K);
     for (name, crop, run, seconds) in &scenes {
         let mut st = Stage::new(uw, uh);
+        st.ground(ground.clone());
         run(&mut st, &places);
         play(&mut st, &mut c, *seconds);
         s.over(&desk, &mut [(&mut st.ui.fonts, &c)], 0.0);
@@ -62,8 +67,23 @@ fn main() {
         s.over(&desk, &mut [(&mut st.ui.fonts, &c)], 0.0);
         s.save(&out.join(format!("mark-pen{n}.png")), near(places.free, 300.0, 140.0, 420.0, 300.0));
     }
+    // Answers, short and long, on light and on dark pages.
+    let long = "## Your week\nYou have **6 meetings**, two more than last week. Most of them are on Tuesday, and Friday is free after lunch.\n\n- Tuesday 10:00: Plan with Maya\n- Tuesday 14:30: Costs of the kitchen, bring the *Food costs* sheet\n- Thursday 9:00: Call with the printer\n\nMaya asked for a time on Friday. **After 3** suits both of you. The room on the second floor is free then, and nobody has booked it yet. If you want to keep the afternoon for yourself, Thursday at 11 works as well.";
+    for (name, text) in [("short", "It is 9:40 in Tokyo.".to_owned()), ("mid", "Maya can do any time after 3 on Friday, and you are free then too. The room on the second floor is not booked.".to_owned()), ("long", long.to_owned()), ("huge", [long; 5].join("\n\n"))] {
+        let mut st = Stage::new(uw, uh);
+        st.orb_at((uw * 0.5, 26.0), &[Rect::new(uw * 0.5 - 70.0, 0.0, 140.0, 78.0)]);
+        st.ground(ground.clone());
+        // The box for the reply is above its button.
+        let send = places.send;
+        st.controls(vec![send, Rect::new(send.x, send.y - 138.0 / K, 586.0 / K, 124.0 / K)]);
+        st.show(&Show::Say { text, near: None }, None);
+        play(&mut st, &mut c, 3.5);
+        s.over(&desk, &mut [(&mut st.ui.fonts, &c)], 0.0);
+        s.save(&out.join(format!("mark-answer-{name}.png")), Rect::new(0.0, 0.0, uw, uh));
+    }
     // Steps, all together.
     let mut st = Stage::new(uw, uh);
+    st.ground(ground.clone());
     for (n, r, text) in [(1u8, places.line, "Read when Maya is free"), (2, places.free, "Pick the empty hour"), (3, places.send, "Then send")] {
         st.show(&Show::Step { n, on: t(), text: Some(text.into()) }, Some(r));
     }

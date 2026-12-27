@@ -10,7 +10,7 @@ use crate::scene::{Area, Picture, Point};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "show", rename_all = "snake_case")]
 pub enum Show {
-    /// A speech bubble. Without `near` it sits under the bar.
+    /// Words. Without `near` they go where the screen is free.
     Say {
         text: String,
         #[serde(default)]
@@ -61,6 +61,21 @@ pub struct Placed {
     pub show: Show,
     /// Where the target is, in desktop pixels.
     pub area: Option<Area>,
+    /// The number by which [`Face::whereabouts`] speaks of it later. 0 = nobody will.
+    pub key: u32,
+}
+
+/// What the list of controls says about the thing that a note points at. The screen follows the pixels by itself, and
+/// this corrects it: pixels can look alike, names do not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whereabouts {
+    At(Area),
+    /// Not to be found on this page. It may come back.
+    Away,
+    /// The page is the right one, but the list does not know this thing. The pixels decide.
+    Unsure,
+    /// It is something else now, so the note is no longer true.
+    Gone,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -195,9 +210,13 @@ pub trait Face: Send + Sync {
     fn status(&self, s: Status);
     /// The user's words so far while they are speaking.
     fn heard(&self, words: &str, finished: bool);
-    /// The model's words so far, for the bubble that types itself.
+    /// The answer in words. It is written on the screen itself, and a new one takes the place of the old.
     fn saying(&self, words: &str);
     fn show(&self, what: Placed);
+    /// News of the target of a note, by the key it was shown with.
+    fn whereabouts(&self, _key: u32, _now: Whereabouts) {}
+    /// Everything in the front window that the user may want to press or fill, so that no answer lies over it.
+    fn controls(&self, _all: Vec<Area>) {}
     fn spend(&self, s: Spend);
     /// Sends Glider's own pointer to a spot. Returns how many milliseconds until it lands.
     fn fly(&self, to: Point, press: bool) -> u32;

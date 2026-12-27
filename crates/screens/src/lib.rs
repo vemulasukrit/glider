@@ -11,6 +11,7 @@ pub mod paint;
 pub mod parts;
 pub mod prose;
 pub mod recipe;
+pub mod room;
 pub mod seat;
 pub mod stage;
 pub mod wash;

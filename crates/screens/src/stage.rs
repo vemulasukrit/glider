@@ -1,6 +1,6 @@
-//! What Glider puts on the screen itself: its pointer, lines around and under
-//! things, arrows, numbered steps, and bubbles with words. Everything stays
-//! until it is cleared, and everything can be taken away by hand.
+//! What Glider puts on the screen itself: its pointer, lines around and under things, arrows, numbered steps, and all
+//! its words. Words about a thing stand beside it and go wherever it goes; other words stand where the screen is free.
+//! Nothing here catches the mouse but the small X that takes a thing away.
 
 use std::collections::HashMap;
 
@@ -8,27 +8,40 @@ use glider_core::face::Show;
 use glider_ui::spring::ease_out;
 use glider_ui::theme::*;
 use glider_ui::view::*;
-use glider_ui::{Canvas, Color, Event, Glass, Gpu, Hues, Laid, Pic, Rect, Spring, Type, Ui};
+use glider_ui::{Canvas, Color, Event, Glass, Gpu, Laid, Pic, Rect, Spring, Type, Ui};
 
 use crate::art::{Art, Tool, Work};
 use crate::fly::{Glider, Landing, News};
 use crate::ink::{self, Pen, Stroke};
 use crate::orb::Beat;
 use crate::paint::Painting;
-use crate::parts::COAL;
+use crate::prose;
+use crate::room::{BAD, Ground, Room};
 
 type Spot = (f32, f32);
 
-/// Words in a bubble. Large enough to read while leaning back.
-const TALK: Type = Type { size: 13.5, line: 19.0, weight: 510, track: -0.011, mono: false, even: false };
-const WIDEST: f32 = 330.0;
+/// Words beside a thing. Large enough to read while leaning back.
+const TALK: Type = Type { size: 13.0, line: 18.0, weight: 530, track: -0.006, mono: false, even: false };
+const WIDEST: f32 = 280.0;
+/// What the user says, as far as it was heard.
+const HEARD: Type = Type { size: 11.5, line: 15.5, weight: 500, track: 0.0, mono: false, even: false };
+const CAPTION: f32 = 420.0;
 const LINE: f32 = 2.0;
-/// How far a bubble keeps away from what it talks about.
+/// How far a note keeps away from what it talks about: beside its ring, and at the other end of its arrow.
 const APART: f32 = 14.0;
+const ARROW: f32 = 40.0;
+/// Between the columns of a long answer, and around it.
+const GUTTER: f32 = 22.0;
+/// Longer words than this do not write themselves: nobody wants to wait for them.
+const WRITTEN: usize = 170;
+/// So long a new card waits for the picture of the screen that tells where there is room.
+const PATIENCE: f32 = 0.30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tap {
     Remove(u32),
+    /// Nothing in an answer can be pressed: clicks go through it.
+    Nothing,
 }
 
 /// Colours and size the user asked for.
@@ -39,15 +52,60 @@ struct Taste {
     size: f32,
 }
 
+/// What kind of words these are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sort {
+    /// About a thing on the screen.
+    Note,
+    /// The answer. There is one, and a new one takes its place.
+    Answer,
+    /// Something the user has to decide.
+    Question,
+    /// What the user says.
+    Caption,
+}
+
+/// How words are laid out: columns, the width of one, and the size of the letters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    columns: usize,
+    wide: f32,
+    size: f32,
+}
+
 struct Bubble {
     text: String,
+    sort: Sort,
+    shape: Shape,
     /// x, y, w, h.
     at: [Spring; 4],
     /// Where it grows out of.
     root: Rect,
-    side: Side,
     grown: Spring,
     placed: bool,
+    /// The words are others now, so it needs another size.
+    fresh: bool,
+}
+
+impl Bubble {
+    fn rect(&self) -> Rect {
+        Rect::new(self.at[0].to, self.at[1].to, self.at[2].to, self.at[3].to)
+    }
+}
+
+/// Which line belongs to the thing, so that it can be drawn again when the thing has another size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shapes {
+    None,
+    Around,
+    Under,
+    Over,
+    /// From here to the thing.
+    Arrow(Spot),
+    /// From the note to the thing.
+    Leader,
+    /// Under the number of a step. It is not seen.
+    Dot,
 }
 
 struct Mark {
@@ -55,6 +113,7 @@ struct Mark {
     art: Option<Picture>,
     /// What it is about. Empty when it is about nothing on the screen.
     about: Option<Rect>,
+    line: Shapes,
     strokes: Vec<Stroke>,
     pen: Pen,
     see_through: bool,
@@ -63,8 +122,15 @@ struct Mark {
     alone: bool,
     /// Seconds since it was taken away.
     gone: Option<f32>,
+    /// What it is about cannot be seen now.
+    hidden: bool,
+    seen: Spring,
+    /// How far the picture is behind the place where it belongs. So it glides and never jumps.
+    slide: [Spring; 2],
     /// A whole painting: a newer one at the same place replaces it.
     covers_all: bool,
+    /// The rest of the screen is dimmed around it.
+    light: bool,
     number: Option<u8>,
     pop: Spring,
     bubble: Option<Bubble>,
@@ -72,6 +138,9 @@ struct Mark {
     after_line: bool,
     near: Spring,
 }
+
+/// A mark on its way to another screen.
+pub struct Moving(Mark);
 
 /// A drawing on the screen, or one that is being made.
 struct Picture {
@@ -85,7 +154,7 @@ impl Mark {
         let mut all: Option<Rect> = None;
         let mut add = |r: Rect| all = Some(all.map_or(r, |a| a.union(r)));
         if let Some(b) = self.bubble.as_ref().filter(|b| b.placed) {
-            add(Rect::new(b.at[0].to, b.at[1].to, b.at[2].to, b.at[3].to));
+            add(b.rect());
         }
         if let Some(p) = &self.art {
             add(p.at);
@@ -101,6 +170,30 @@ impl Mark {
     fn is_open(&self) -> bool {
         self.gone.is_none() && (!self.after_line || self.drawn > 0.62)
     }
+    fn is_here(&self) -> bool {
+        self.gone.is_none() && !self.hidden
+    }
+    /// Its line, its number and its words, one by one: a note may lie between an arrow and its end.
+    fn parts(&self) -> impl Iterator<Item = Rect> + '_ {
+        let words = self.bubble.as_ref().filter(|b| b.placed).map(Bubble::rect);
+        let art = self.art.as_ref().map(|p| p.at);
+        let badge = self.about.filter(|_| self.number.is_some()).map(badge);
+        words.into_iter().chain(art).chain(self.about).chain(badge)
+    }
+    fn shift(&mut self, dx: f32, dy: f32) {
+        for p in self.strokes.iter_mut().flat_map(|s| &mut s.pts) {
+            (p[0], p[1]) = (p[0] + dx, p[1] + dy);
+        }
+        if let Shapes::Arrow(from) = &mut self.line {
+            *from = (from.0 + dx, from.1 + dy);
+        }
+        if let Some(b) = &mut self.bubble {
+            (b.root.x, b.root.y) = (b.root.x + dx, b.root.y + dy);
+            for (s, by) in b.at.iter_mut().zip([dx, dy]) {
+                (s.x, s.to) = (s.x + by, s.to + by);
+            }
+        }
+    }
 }
 
 /// Where the round number of a step sits: beside a line of words or a button, so that it
@@ -113,14 +206,6 @@ fn badge(a: Rect) -> Rect {
     } else {
         Rect::new(a.x - 15.0, a.y - 13.0, SIZE, SIZE)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
-    Right,
-    Left,
-    Below,
-    Above,
 }
 
 pub struct Stage {
@@ -138,6 +223,15 @@ pub struct Stage {
     count: u32,
     /// Places that must stay free: the orb and its glass.
     keep_free: Vec<Rect>,
+    /// The part of the screen without the taskbar.
+    work: Rect,
+    /// What there is to see on the screen, and the controls in it.
+    ground: Option<Ground>,
+    controls: Vec<Rect>,
+    /// Where the user looks, about: the middle of the window in front.
+    gaze: Spot,
+    /// Seconds that a new card still waits for the ground.
+    waits: f32,
     /// Screen pixels per unit, known after the first frame.
     pub scale: f32,
     /// Drawings that are gone and may leave the graphics card.
@@ -163,6 +257,11 @@ impl Stage {
             mouse: None,
             count: 0,
             keep_free: Vec::new(),
+            work: Rect::new(0.0, 0.0, w, h),
+            ground: None,
+            controls: Vec::new(),
+            gaze: (w * 0.5, h * 0.5),
+            waits: 0.0,
             scale: 1.25,
             wiped: Vec::new(),
             rim: [Spring::new(0.0, 0.10, 1.0); 4],
@@ -187,24 +286,47 @@ impl Stage {
         self.glider.follow_home(nest);
     }
 
-    /// Something on this screen is being pointed at or explained.
-    pub fn is_pointing(&self) -> bool {
-        self.dim.to > 0.0 || self.marks.iter().any(|m| m.gone.is_none() && m.about.is_some())
+    /// The part of the screen that may be used.
+    pub fn works_in(mut self, work: Rect) -> Stage {
+        self.work = work;
+        self
     }
 
-    /// Everything that must stay in sight: what the marks are about, their ink, the bubbles
-    /// and the pointer that shows it.
-    pub fn marked(&self) -> Vec<Rect> {
-        let here = self.marks.iter().filter(|m| m.gone.is_none());
-        let mut all: Vec<Rect> = here.flat_map(|m| [Some(m.covers()), m.about]).flatten().filter(|r| r.w > 0.0).collect();
-        if self.dim.to > 0.0 {
-            all.push(Rect::new(self.light[0].to, self.light[1].to, self.light[2].to, self.light[3].to));
-        }
-        if self.glider.is_out() && self.glider.is_free() {
-            let (x, y) = self.glider.nose();
-            all.push(Rect::new(x - 3.0, y - 3.0, 24.0, 24.0));
-        }
-        all
+    /// What there is to see on this screen now. Words that lie in the way go to a better place.
+    pub fn ground(&mut self, g: Ground) {
+        self.ground = Some(g);
+        self.waits = 0.0;
+        self.make_way();
+    }
+    /// A picture of the screen is on its way.
+    pub fn expects_ground(&mut self) {
+        self.waits = PATIENCE;
+    }
+    pub fn controls(&mut self, all: Vec<Rect>) {
+        self.controls = all;
+    }
+    pub fn looks_at(&mut self, at: Spot) {
+        self.gaze = at;
+    }
+
+    /// Something that has to stay with its thing: number and place, in units.
+    pub fn tied(&self) -> impl Iterator<Item = (u32, Rect)> + '_ {
+        self.marks.iter().filter(|m| m.gone.is_none()).filter_map(|m| Some((m.id, m.about?)))
+    }
+    /// Its thing is out of sight, so it waits.
+    pub fn is_hidden(&self, id: u32) -> bool {
+        self.marks.iter().any(|m| m.id == id && m.hidden)
+    }
+    pub fn has(&self, id: u32) -> bool {
+        self.marks.iter().any(|m| m.id == id && m.gone.is_none())
+    }
+    /// There are words or marks, and not only a drawing.
+    pub fn has_notes(&self) -> bool {
+        self.marks.iter().any(|m| m.gone.is_none() && m.art.is_none())
+    }
+    /// The mouse is on this one.
+    pub fn is_near(&self, id: u32) -> bool {
+        self.marks.iter().any(|m| m.id == id && m.near.to > 0.9)
     }
 
     /// A thin line round the window that Glider works in. True if that is news.
@@ -257,46 +379,189 @@ impl Stage {
         }
     }
 
-    /// Draws something. `area` is where its target is, in units. Seconds until it is done.
-    pub fn show(&mut self, what: &Show, area: Option<Rect>) -> f32 {
-        match what {
-            Show::Say { text, near } => {
-                let about = near.as_ref().and(area);
-                let m = self.mark(about, Vec::new(), Some(text));
-                if let Some(a) = about {
-                    self.visit(a, &m);
-                }
-                self.marks.push(m);
+    /// Draws something. `area` is where its target is, in units. The number of what was made.
+    pub fn show(&mut self, what: &Show, area: Option<Rect>) -> Option<u32> {
+        match (what, area) {
+            (Show::Say { text, near: Some(_) }, Some(a)) => Some(self.note(a, text, true)),
+            (Show::Say { text, .. }, _) => Some(self.answer(text)),
+            (Show::Circle { label, .. }, Some(a)) => Some(self.with_line(a, Shapes::Around, label.as_deref())),
+            (Show::Underline { .. }, Some(a)) => Some(self.with_line(a, Shapes::Under, None)),
+            (Show::Arrow { label: Some(text), .. }, Some(a)) if !text.trim().is_empty() => Some(self.note(a, text, true)),
+            (Show::Arrow { .. }, Some(a)) => Some(self.arrow(a)),
+            (Show::Step { n, text, .. }, Some(a)) => Some(self.step_mark(*n, a, text.as_deref())),
+            (Show::Spotlight { .. }, Some(a)) => Some(self.spotlight(a)),
+            // Its thing is not on the screen. The words are still worth reading.
+            (Show::Circle { label: Some(t), .. } | Show::Arrow { label: Some(t), .. } | Show::Step { text: Some(t), .. }, None) => Some(self.answer(t)),
+            (Show::Style { bubble, ink, size }, _) => {
+                self.restyle(bubble.as_deref(), ink.as_deref(), *size);
+                None
             }
-            // Names for things are never stuck onto the screen; what matters is said.
-            Show::Circle { .. } => self.with_line(area, |a, w| ink::around(a, w)),
-            Show::Underline { .. } => self.with_line(area, |a, w| ink::underline(a, w)),
-            Show::Arrow { .. } => self.arrow(area),
-            Show::Step { n, text, .. } => self.step_mark(*n, area, text.as_deref()),
-            Show::Spotlight { .. } => self.spotlight(area),
-            Show::Style { bubble, ink, size } => self.restyle(bubble.as_deref(), ink.as_deref(), *size),
-            Show::Unmark => self.unmark(),
-            Show::Clear => self.clear(),
+            (Show::Unmark, _) => {
+                self.unmark();
+                None
+            }
+            (Show::Clear, _) => {
+                self.clear();
+                None
+            }
+            _ => None,
         }
-        self.glider.busy_for()
     }
 
-    /// A question about one thing on the screen: a ring around it, and the question beside it. The numbers of both, so
+    /// A question about one thing on the screen: a ring around it, and the question beside it. The number of both, so
     /// that they go away with the answer and the user's drawings stay.
-    pub fn ask(&mut self, what: &str, area: Rect) -> Vec<u32> {
-        let mut m = self.mark(Some(area), ink::around(area, LINE * self.taste.size.max(1.0)), Some(what));
+    pub fn ask(&mut self, what: &str, area: Option<Rect>) -> u32 {
+        let Some(area) = area else { return self.card(what, Sort::Question) };
+        let mut m = self.mark(Some(area), Shapes::Around, Some((what, Sort::Question)));
         // The words are what he needs. They do not wait for the ring.
         m.after_line = false;
         self.hand_to_glider(&m);
+        self.keep(m)
+    }
+
+    /// The answer in words, where the screen is free. A new one takes the place of the old one.
+    pub fn answer(&mut self, text: &str) -> u32 {
+        let old = self.marks.iter_mut().rev().filter(|m| m.gone.is_none());
+        let old = old.filter_map(|m| Some((m.id, m.bubble.as_mut()?))).find(|(_, b)| b.sort == Sort::Answer);
+        if let Some((id, b)) = old {
+            if text.starts_with(b.text.as_str()) {
+                if b.text != text {
+                    text.clone_into(&mut b.text);
+                    b.fresh = true;
+                }
+                return id;
+            }
+            self.remove(id);
+        }
+        self.card(text, Sort::Answer)
+    }
+    pub fn take_answer(&mut self) {
+        let is_it = |m: &&mut Mark| m.bubble.as_ref().is_some_and(|b| b.sort == Sort::Answer);
+        for m in self.marks.iter_mut().filter(is_it) {
+            m.gone.get_or_insert(0.0);
+        }
+    }
+
+    /// What the user says, under the orb. Empty = nothing any more.
+    pub fn caption(&mut self, text: &str) {
+        let text = text.trim();
+        let is_it = |m: &&mut Mark| m.gone.is_none() && m.bubble.as_ref().is_some_and(|b| b.sort == Sort::Caption);
+        match self.marks.iter_mut().find(is_it) {
+            Some(m) if text.is_empty() => m.gone = Some(0.0),
+            Some(m) => {
+                if let Some(b) = m.bubble.as_mut().filter(|b| b.text != text) {
+                    text.clone_into(&mut b.text);
+                    b.fresh = true;
+                }
+            }
+            None if text.is_empty() => {}
+            None => drop(self.card(text, Sort::Caption)),
+        }
+    }
+
+    fn card(&mut self, text: &str, sort: Sort) -> u32 {
+        let m = self.mark(None, Shapes::None, Some((text, sort)));
+        self.keep(m)
+    }
+    fn keep(&mut self, m: Mark) -> u32 {
         let id = m.id;
         self.marks.push(m);
-        vec![id]
+        id
+    }
+
+    // ------------------------------------------------------------- things that move
+
+    /// What a mark is about is somewhere else now. Everything that belongs to it goes along.
+    pub fn moved(&mut self, id: u32, to: Rect) {
+        let width = self.line_width();
+        let Some(m) = self.marks.iter_mut().find(|m| m.id == id && m.gone.is_none()) else { return };
+        let Some(from) = m.about.replace(to).filter(|f| *f != to) else { return };
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        m.shift(dx, dy);
+        for (s, by) in m.slide.iter_mut().zip([dx, dy]) {
+            s.x = if m.hidden || m.seen.x < 0.05 { 0.0 } else { s.x - by };
+        }
+        if (to.w - from.w).abs() > 2.0 || (to.h - from.h).abs() > 2.0 {
+            redraw(m, width);
+            if let Some(b) = m.bubble.as_mut().filter(|b| b.placed) {
+                b.fresh = true;
+            }
+        }
+        if self.glider.is_out() && self.glider.is_free() && (dx.abs() > 2.0 || dy.abs() > 2.0) {
+            self.home(); // It showed the place and has nothing more to do there.
+        }
+        self.keep_clear(id);
+    }
+
+    /// What it is about went out of sight, or came back.
+    pub fn hide(&mut self, id: u32, yes: bool) {
+        let Some(m) = self.marks.iter_mut().find(|m| m.id == id && m.gone.is_none()) else { return };
+        if std::mem::replace(&mut m.hidden, yes) && !yes {
+            m.slide.iter_mut().for_each(|s| s.snap(0.0));
+            self.keep_clear(id);
+            // Nobody saw it on the way, so it is simply there.
+            if let Some(b) = self.marks.iter_mut().find(|m| m.id == id).and_then(|m| m.bubble.as_mut()) {
+                b.at.iter_mut().for_each(|s| s.snap(s.to));
+            }
+        }
+    }
+
+    /// For another screen: what it is about has gone there.
+    pub fn take(&mut self, id: u32) -> Option<Moving> {
+        let n = self.marks.iter().position(|m| m.id == id && m.gone.is_none() && m.art.is_none())?;
+        Some(Moving(self.marks.remove(n)))
+    }
+    pub fn put(&mut self, Moving(mut m): Moving, about: Rect) {
+        if let Some(from) = m.about.replace(about) {
+            m.shift(about.x - from.x, about.y - from.y);
+        }
+        m.slide.iter_mut().for_each(|s| s.snap(0.0));
+        redraw(&mut m, self.line_width());
+        if let Some(b) = &mut m.bubble {
+            b.placed = false;
+        }
+        self.marks.push(m);
+    }
+
+    /// A note that left the screen on the way, or lies on something now, finds a new place.
+    fn keep_clear(&mut self, id: u32) {
+        let Some(m) = self.marks.iter().find(|m| m.id == id) else { return };
+        let (Some(b), Some(about)) = (m.bubble.as_ref().filter(|b| b.placed), m.about) else { return };
+        let r = b.rect();
+        let inside = r.intersect(self.work);
+        let hit = |o: Rect| {
+            let o = r.intersect(o);
+            o.w > 1.0 && o.h > 1.0
+        };
+        let others = self.marks.iter().filter(|o| o.id != id && o.is_here()).filter_map(|o| o.bubble.as_ref()).filter(|b| b.placed).map(Bubble::rect);
+        let is_bad = inside.w * inside.h < r.w * r.h - 1.0 || hit(about) || self.keep_free.iter().copied().chain(others).any(hit);
+        if is_bad {
+            self.settle(id, (r.w, r.h));
+        }
+    }
+
+    /// The screen below looks different. Whatever covers much of it now, and would lie better elsewhere, goes there.
+    fn make_way(&mut self) {
+        let all: Vec<(u32, Rect)> = self.marks.iter().filter(|m| m.is_here()).filter_map(|m| Some((m.id, m.bubble.as_ref().filter(|b| b.placed && b.sort != Sort::Caption)?.rect()))).collect();
+        for (id, r) in all {
+            let about = self.marks.iter().find(|m| m.id == id).and_then(|m| m.about);
+            let room = self.room(id);
+            let now = room.cost(r);
+            let other = match about {
+                Some(a) => room.beside((r.w, r.h), a, self.apart(id)).cost,
+                None => room.best((r.w, r.h), r.center()).cost,
+            };
+            // Words that jump about are worse than words that cover a little.
+            if now > other * 1.5 + 0.02 * r.w * r.h + 60.0 {
+                self.settle(id, (r.w, r.h));
+            }
+        }
     }
 
     /// A broad see-through pen over words. Not something models ask for by name:
     /// the app uses it when Glider reads a part of a page aloud.
     pub fn highlight(&mut self, area: Rect) {
-        let mut m = self.mark(Some(area), ink::highlight(area), None);
+        let mut m = self.mark(Some(area), Shapes::Over, None);
         m.pen = Pen { ink: self.taste.ink.a(0.22), glow: Color::CLEAR, edge: Color::CLEAR, edge_width: 0.0 };
         m.see_through = true;
         self.hand_to_glider(&m);
@@ -307,15 +572,15 @@ impl Stage {
         for (n, m) in self.marks.iter_mut().filter(|m| m.gone.is_none()).enumerate() {
             m.gone = Some(-(n as f32) * 0.03); // One after the other, quickly.
         }
-        self.dim.to = 0.0;
     }
 
-    /// The page below has changed, so nothing that points at it is right any more. A picture is no such thing.
+    /// All words and marks go, because something new is said. A picture is no such thing.
     pub fn unmark(&mut self) {
-        for m in self.marks.iter_mut().filter(|m| m.art.is_none()) {
+        // What the user is just saying belongs to him.
+        let is_said = |m: &Mark| m.bubble.as_ref().is_some_and(|b| b.sort == Sort::Caption);
+        for m in self.marks.iter_mut().filter(|m| m.art.is_none() && !is_said(m)) {
             m.gone.get_or_insert(0.0);
         }
-        self.dim.to = 0.0;
     }
 
     pub fn remove(&mut self, id: u32) {
@@ -324,47 +589,53 @@ impl Stage {
         }
     }
 
-    /// Changes the words of the newest bubble while they are still coming in.
-    pub fn say_more(&mut self, text: &str) {
-        if let Some(b) = self.marks.iter_mut().rev().filter(|m| m.gone.is_none()).find_map(|m| m.bubble.as_mut()) {
-            text.clone_into(&mut b.text);
-        }
+    fn line_width(&self) -> f32 {
+        LINE * self.taste.size.max(1.0)
     }
 
-    fn mark(&mut self, about: Option<Rect>, strokes: Vec<Stroke>, text: Option<&str>) -> Mark {
+    fn mark(&mut self, about: Option<Rect>, line: Shapes, words: Option<(&str, Sort)>) -> Mark {
         self.count += 1;
-        let after_line = !strokes.is_empty();
         let root = about.unwrap_or_else(|| Rect::new(self.nest.0, self.nest.1 + 26.0, 1.0, 1.0));
-        let bubble = text.filter(|t| !t.is_empty()).map(|t| Bubble {
-            text: t.to_owned(),
+        let bubble = words.filter(|(t, _)| !t.trim().is_empty()).map(|(t, sort)| Bubble {
+            text: t.trim().to_owned(),
+            sort,
+            shape: Shape { columns: 1, wide: if sort == Sort::Caption { CAPTION } else { WIDEST }, size: self.taste.size },
             at: [
                 Spring::new(root.center().0, 0.36, 0.78),
                 Spring::new(root.center().1, 0.36, 0.78),
-                Spring::new(12.0, 0.34, 0.80),
-                Spring::new(12.0, 0.34, 0.80),
+                Spring::new(12.0, 0.34, 0.86),
+                Spring::new(12.0, 0.34, 0.86),
             ],
             root,
-            side: Side::Below,
             grown: Spring::new(0.0, 0.30, 0.9),
             placed: false,
+            fresh: false,
         });
-        Mark {
+        let mut m = Mark {
             id: self.count,
             art: None,
             about,
-            strokes,
+            line,
+            strokes: Vec::new(),
             pen: Pen::of(self.taste.ink),
             see_through: false,
             drawn: 0.0,
             alone: false,
             gone: None,
+            hidden: false,
+            seen: Spring::new(1.0, 0.16, 1.0),
+            slide: [Spring::new(0.0, 0.055, 1.0); 2],
             covers_all: false,
+            light: false,
             number: None,
             pop: Spring::new(0.0, 0.28, 0.58),
             bubble,
-            after_line,
+            after_line: false,
             near: Spring::new(0.0, 0.18, 1.0),
-        }
+        };
+        redraw(&mut m, self.line_width());
+        m.after_line = !m.strokes.is_empty();
+        m
     }
 
     fn hand_to_glider(&mut self, m: &Mark) {
@@ -379,43 +650,37 @@ impl Stage {
         }
     }
 
-    /// Flies next to something it only talks about.
-    fn visit(&mut self, a: Rect, _m: &Mark) {
+    fn with_line(&mut self, a: Rect, line: Shapes, text: Option<&str>) -> u32 {
+        let m = self.mark(Some(a), line, text.map(|t| (t, Sort::Note)));
+        self.hand_to_glider(&m);
+        self.keep(m)
+    }
+
+    /// Words about a thing, with an arrow from the words to it.
+    fn note(&mut self, a: Rect, text: &str, leads: bool) -> u32 {
+        let mut m = self.mark(Some(a), if leads { Shapes::Leader } else { Shapes::None }, Some((text, Sort::Note)));
+        m.alone = true;
         self.glider.leave(self.nest);
         self.glider.then_go((a.x + a.w * 0.5, a.bottom() - a.h.min(16.0) * 0.2));
+        self.keep(m)
     }
 
-    fn with_line(&mut self, area: Option<Rect>, line: impl Fn(Rect, f32) -> Vec<Stroke>) {
-        let Some(a) = area else { return };
-        let m = self.mark(Some(a), line(a, LINE * self.taste.size.max(1.0)), None);
-        self.hand_to_glider(&m);
-        self.marks.push(m);
-    }
-
-    fn step_mark(&mut self, n: u8, area: Option<Rect>, text: Option<&str>) {
-        let Some(a) = area else { return };
-        let (x, y) = badge(a).center();
-        // A dot is enough to bring the glider here; the number pops up under its nose.
-        let dot = ink::underline(Rect::new(x - 1.0, y - 5.0, 2.0, 1.0), 0.01);
-        let mut m = self.mark(Some(a), dot, text);
+    fn step_mark(&mut self, n: u8, a: Rect, text: Option<&str>) -> u32 {
+        let mut m = self.mark(Some(a), Shapes::Dot, text.map(|t| (t, Sort::Note)));
         m.number = Some(n);
         self.glider.leave(self.nest);
         self.glider.draw(m.strokes.clone(), m.id);
         self.glider.then_rest_at((a.x + a.w * 0.6, a.bottom() + 6.0));
-        self.marks.push(m);
+        self.keep(m)
     }
 
-    fn arrow(&mut self, area: Option<Rect>) {
-        let Some(a) = area else { return };
-        let width = LINE * 1.08 * self.taste.size.max(1.0);
+    fn arrow(&mut self, a: Rect) -> u32 {
         // It starts at a free place next to the thing.
-        let (from, _) = self.place((8.0, 8.0), a, 74.0);
-        let start = nearest(from.grow(5.0), a.center());
-        let end = nearest(a.grow(6.0), start);
-        let m = self.mark(Some(a), ink::arrow(start, end, width), None);
+        let from = self.room(0).beside((10.0, 10.0), a, 62.0).at.center();
+        let m = self.mark(Some(a), Shapes::Arrow(from), None);
         self.glider.leave(self.nest);
         self.glider.draw(m.strokes.clone(), m.id);
-        self.marks.push(m);
+        self.keep(m)
     }
 
     /// Draws a picture, given as SVG, into a place on the screen: anything from one
@@ -482,7 +747,7 @@ impl Stage {
         }
         let k = art.pixels().width() as f32 / at.w;
         let (x, y) = art.tip();
-        let mut m = self.mark(None, Vec::new(), None);
+        let mut m = self.mark(None, Shapes::None, None);
         m.art = Some(Picture { art, at });
         self.glider.leave(self.nest);
         self.glider.then_go((at.x + x / k, at.y + y / k));
@@ -567,25 +832,35 @@ impl Stage {
         true
     }
 
-    fn spotlight(&mut self, area: Option<Rect>) {
-        let Some(a) = area else {
-            self.dim.to = 0.0;
-            return;
-        };
-        let a = a.grow(8.0);
-        let jump = self.dim.x < 0.02;
+    fn spotlight(&mut self, a: Rect) -> u32 {
+        for m in self.marks.iter_mut().filter(|m| m.light) {
+            m.gone.get_or_insert(0.0);
+        }
+        let mut m = self.mark(Some(a), Shapes::None, None);
+        m.light = true;
+        self.keep(m)
+    }
+
+    /// The light follows its thing, and goes out while that is not to be seen.
+    fn turn_light(&mut self) {
+        let lit = self.marks.iter().rev().find(|m| m.light && m.is_here()).and_then(|m| m.about);
+        let was = std::mem::replace(&mut self.dim.to, if lit.is_some() { 0.52 } else { 0.0 });
+        let Some(a) = lit.map(|a| a.grow(8.0)) else { return };
+        let is_new = was == 0.0 && self.dim.x < 0.02;
         for (s, g) in self.light.iter_mut().zip([a.x, a.y, a.w, a.h]) {
+            // Following is quick, going to another thing is slow.
+            if s.to != g {
+                s.response = if (s.x - g).abs() < 90.0 { 0.06 } else { 0.42 };
+            }
             s.to = g;
-            if jump {
+        }
+        if is_new {
+            // Closes in from a little further away.
+            for (s, (g, by)) in self.light.iter_mut().zip([(a.x, -60.0), (a.y, -60.0), (a.w, 120.0), (a.h, 120.0)]) {
                 s.snap(g);
+                (s.x, s.response) = (g + by, 0.42);
             }
         }
-        if jump {
-            // Closes in from a little further away.
-            (self.light[0].x, self.light[1].x) = (a.x - 60.0, a.y - 60.0);
-            (self.light[2].x, self.light[3].x) = (a.w + 120.0, a.h + 120.0);
-        }
-        self.dim.to = 0.52;
     }
 
     fn restyle(&mut self, bubble: Option<&str>, ink: Option<&str>, size: Option<f32>) {
@@ -617,13 +892,13 @@ impl Stage {
 
     /// The only spots here that ever catch the mouse: the X of what it is over.
     pub fn areas(&self) -> Vec<Rect> {
-        self.marks.iter().filter(|m| m.near.to > 0.5).map(|m| cross(m.covers())).collect()
+        self.marks.iter().filter(|m| m.near.to > 0.5 && m.is_here()).map(|m| cross(m.covers())).collect()
     }
 
     /// Everything made of glass that is on the screen now, for the copy of the desktop behind it.
     pub fn glass(&self) -> Option<Rect> {
-        let all = self.marks.iter().filter_map(|m| m.bubble.as_ref()).filter(|b| b.placed);
-        all.map(|b| now(b).union(Rect::new(b.at[0].to, b.at[1].to, b.at[2].to, b.at[3].to))).reduce(Rect::union)
+        let all = self.marks.iter().filter(|m| m.seen.x > 0.02).filter_map(|m| m.bubble.as_ref()).filter(|b| b.placed);
+        all.map(|b| now(b).union(b.rect())).reduce(Rect::union)
     }
 
     /// A click on one of those spots.
@@ -635,48 +910,122 @@ impl Stage {
 
     // ------------------------------------------------------------- places
 
-    fn style(&self) -> Type {
-        let k = self.taste.size;
-        Type { size: TALK.size * k, line: TALK.line * k, ..TALK }
+    fn talk(&self, id: u32, b: &Bubble, s: Shape) -> View<Tap> {
+        let ink = self.taste.bubble.map_or(Color::ON_GLASS, Color::readable_ink);
+        let sized = |t: Type| Type { size: t.size * s.size, line: t.line * s.size, ..t };
+        if b.sort == Sort::Caption {
+            let quiet = if self.taste.bubble.is_some() { ink } else { Color::ON_GLASS.a(0.78) };
+            return row([words(b.text.clone(), sized(HEARD)).name(("words", id)).ink(quiet).max_w(s.wide)]).pad2(5.0, 12.0);
+        }
+        if s.columns == 1 && prose::is_plain(&b.text) {
+            let mut v = words(b.text.clone(), sized(TALK)).name(("words", id)).ink(ink).max_w(s.wide);
+            if b.text.chars().count() <= WRITTEN {
+                v = v.arrive().pen();
+            }
+            return row([v]).pad2(10.0, 16.0);
+        }
+        prose::columns(&b.text, s.columns, s.wide, GUTTER, s.size, ink, Tap::Nothing).ink(ink).pad2(13.0, 18.0)
     }
 
-    fn talk(&self, id: u32, text: &str) -> View<Tap> {
-        let ty = self.style();
-        let ink = self.taste.bubble.map_or(COAL, Color::readable_ink);
-        row([words(text.to_owned(), ty).name(("words", id)).arrive().pen().ink(ink).max_w(WIDEST * self.taste.size)]).pad2(10.0, 16.0)
+    fn is_short(&self, id: u32) -> bool {
+        self.marks.iter().any(|m| m.id == id && m.bubble.as_ref().is_some_and(|b| b.text.chars().count() < 60 && !b.text.contains('\n')))
     }
 
-    /// Finds the best free place next to something.
-    fn place(&self, size: Spot, about: Rect, apart: f32) -> (Rect, Side) {
-        let screen = Rect::new(10.0, 10.0, self.size.0 - 20.0, self.size.1 - 20.0);
-        let busy: Vec<Rect> =
-            self.marks.iter().filter(|m| m.gone.is_none()).map(Mark::covers).chain(self.keep_free.iter().copied()).collect();
-        let (w, h) = size;
-        let (cx, cy) = about.center();
-        let mut best = (f32::MAX, Rect::default(), Side::Below);
-        for (order, side) in [Side::Right, Side::Below, Side::Left, Side::Above].into_iter().enumerate() {
-            for (k, shift) in [0.0f32, -0.32, 0.32, -0.6, 0.6].into_iter().enumerate() {
-                let r = match side {
-                    Side::Right => Rect::new(about.right() + apart, cy - h * 0.5 + shift * h.max(60.0), w, h),
-                    Side::Left => Rect::new(about.x - apart - w, cy - h * 0.5 + shift * h.max(60.0), w, h),
-                    Side::Below => Rect::new(cx - w * 0.5 + shift * w, about.bottom() + apart, w, h),
-                    Side::Above => Rect::new(cx - w * 0.5 + shift * w, about.y - apart - h, w, h),
-                };
-                let seen = r.intersect(screen);
-                let mut bad = (w * h - seen.w * seen.h) * 9.0 + order as f32 * 160.0 + k as f32 * 90.0;
-                for b in &busy {
-                    let o = r.grow(5.0).intersect(*b);
-                    bad += o.w * o.h * 3.0;
-                }
-                if bad < best.0 {
-                    best = (bad, r, side);
+    /// How far the words are from their thing.
+    fn apart(&self, id: u32) -> f32 {
+        let leads = self.marks.iter().any(|m| m.id == id && m.line == Shapes::Leader);
+        if leads { ARROW } else { APART }
+    }
+
+    /// The screen as it is for this mark: everything else is in its way.
+    fn room(&self, id: u32) -> Room {
+        let others = self.marks.iter().filter(|m| m.id != id && m.is_here());
+        let mut never: Vec<Rect> = others.flat_map(Mark::parts).chain(self.keep_free.iter().copied()).collect();
+        // Room for what the user says next.
+        let low = self.under_the_orb();
+        never.push(Rect::new(self.nest.0 - 110.0, low - 8.0, 220.0, 34.0));
+        Room::new(self.work, self.ground.as_ref(), &self.controls, &never, self.mouse)
+    }
+    fn under_the_orb(&self) -> f32 {
+        self.keep_free.iter().fold(self.nest.1 + 34.0, |y, r| y.max(r.bottom())) + 8.0
+    }
+
+    /// Finds the place for the words of a mark, and for an answer also the shape: columns and width.
+    fn settle(&mut self, id: u32, size: Spot) {
+        let Some(n) = self.marks.iter().position(|m| m.id == id) else { return };
+        let Some((sort, was)) = self.marks[n].bubble.as_ref().map(|b| (b.sort, b.placed.then(|| b.rect()))) else { return };
+        let about = self.marks[n].about;
+        let r = match (sort, about) {
+            (Sort::Caption, _) => {
+                let r = Rect::new(self.nest.0 - size.0 * 0.5, self.under_the_orb(), size.0, size.1);
+                Rect { x: r.x.min(self.work.right() - r.w - 8.0).max(self.work.x + 8.0), ..r }
+            }
+            (_, Some(a)) => {
+                let room = self.room(id);
+                let ring = self.marks[n].strokes.iter().filter(|_| self.marks[n].line == Shapes::Around).flat_map(|s| &s.pts);
+                let a = ring.fold(a, |a, p| a.union(Rect::new(p[0], p[1], 0.1, 0.1)));
+                // Its number belongs to the thing.
+                let a = if self.marks[n].number.is_some() { a.union(badge(self.marks[n].about.unwrap_or(a))) } else { a };
+                room.beside(size, a, self.apart(id)).at
+            }
+            (_, None) => self.shape_of(n, was),
+        };
+        let width = self.line_width();
+        let m = &mut self.marks[n];
+        if let Some(b) = &mut m.bubble {
+            if !b.placed && about.is_none() {
+                // It opens where it stands and does not fly across the page.
+                b.root = Rect::new(r.x, r.center().1, r.w, 1.0);
+                for (s, x) in b.at.iter_mut().zip([r.x + r.w * 0.04, r.y + 14.0, r.w * 0.92, r.h * 0.86]) {
+                    s.snap(x);
                 }
             }
+            b.placed = true;
+            for (s, g) in b.at.iter_mut().zip([r.x, r.y, r.w, r.h]) {
+                s.to = g;
+            }
         }
-        let r = best.1;
-        let x = r.x.clamp(screen.x, (screen.right() - w).max(screen.x));
-        let y = r.y.clamp(screen.y, (screen.bottom() - h).max(screen.y));
-        (Rect::new(x, y, w, h), best.2)
+        if m.line == Shapes::Leader {
+            // The arrow is drawn anew from where the words are now.
+            redraw(m, width);
+            (m.drawn, m.alone) = (0.0, true);
+        }
+    }
+
+    /// The best shape and place for an answer. All of it has to be seen, whatever its length.
+    fn shape_of(&mut self, n: usize, was: Option<Rect>) -> Rect {
+        const ALL: &[(usize, f32)] = &[(1, 250.0), (1, 330.0), (1, 410.0), (1, 500.0), (2, 330.0), (2, 420.0), (2, 520.0), (3, 330.0), (3, 420.0), (4, 250.0), (4, 340.0), (5, 270.0)];
+        let id = self.marks[n].id;
+        let room = self.room(id);
+        let near = was.map_or(self.gaze, Rect::center);
+        let shapes = if self.is_short(id) { &ALL[1..2] } else { ALL };
+        let mut best: Option<(f32, Shape, Rect)> = None;
+        for size in [1.0f32, 0.92, 0.84, 0.76, 0.68] {
+            for &(columns, wide) in shapes {
+                let shape = Shape { columns, wide, size: self.taste.size * size };
+                let Some(v) = self.marks[n].bubble.as_ref().map(|b| self.talk(id, b, shape)) else { continue };
+                let l = self.ui.lay(v, None, None);
+                if l.w > room.work().w || l.h > room.work().h {
+                    continue;
+                }
+                let p = room.best((l.w, l.h), near);
+                let tall = (l.h / l.w - 1.3).max(0.0) * 90.0 + (l.h - room.work().h * 0.7).max(0.0) * 1.5;
+                let cost = p.cost + tall + columns as f32 * 24.0;
+                if best.is_none_or(|b| cost < b.0) {
+                    best = Some((cost, shape, p.at));
+                }
+            }
+            // Smaller letters only when it does not fit otherwise.
+            if best.is_some_and(|b| b.0 < BAD) {
+                break;
+            }
+        }
+        let work = room.work();
+        let (_, shape, at) = best.unwrap_or((0.0, Shape { columns: 5, wide: work.w / 5.0 - GUTTER, size: 0.6 }, work));
+        if let Some(b) = &mut self.marks[n].bubble {
+            b.shape = shape;
+        }
+        at
     }
 
     // ------------------------------------------------------------- painting
@@ -699,9 +1048,14 @@ impl Stage {
                 m.alone = true;
             }
         }
+        self.turn_light();
         moving |= self.move_marks(dt);
         moving |= self.paint_light(c, dt);
         moving |= self.paint_rim(c, dt);
+        if self.waits > 0.0 {
+            self.waits -= dt;
+            moving = true;
+        }
         let laid = self.lay_bubbles();
         for m in &self.marks {
             if let Some(p) = &m.art {
@@ -713,6 +1067,16 @@ impl Stage {
         }
         for n in 0..self.marks.len() {
             let m = &self.marks[n];
+            if m.seen.x < 0.01 {
+                continue;
+            }
+            c.save();
+            c.fade(m.seen.x.clamp(0.0, 1.0));
+            c.translate(m.slide[0].x, m.slide[1].x);
+            // The arrow comes out from under the words.
+            if m.line == Shapes::Leader {
+                paint_line(m, c);
+            }
             // The words belong to the glass that was painted last, so each note is painted whole.
             if let Some(b) = &m.bubble {
                 self.paint_bubble(b, c);
@@ -720,17 +1084,27 @@ impl Stage {
             if let (Some(b), Some(l), true) = (&m.bubble, laid.get(&m.id), m.is_open()) {
                 let area = now(b);
                 c.save();
-                c.clip(area, area.h.min(38.0) * 0.5);
-                self.ui.draw(l, b.at[0].to, b.at[1].to, c);
+                c.clip(area, round_of(b, area));
+                c.fade(((b.grown.x - 0.35) * 2.0).clamp(0.0, 1.0));
+                self.ui.draw(l, b.at[0].x, b.at[1].x, c);
                 c.restore();
             }
-        }
-        for m in &self.marks {
-            paint_line(m, c);
+            c.restore();
         }
         for n in 0..self.marks.len() {
+            let m = &self.marks[n];
+            if m.seen.x < 0.01 {
+                continue;
+            }
+            c.save();
+            c.fade(m.seen.x.clamp(0.0, 1.0));
+            c.translate(m.slide[0].x, m.slide[1].x);
+            if m.line != Shapes::Leader {
+                paint_line(m, c);
+            }
             self.paint_badge(n, c);
             self.paint_cross(n, c);
+            c.restore();
         }
         self.glider.paint(c);
         self.ui.end(c);
@@ -742,20 +1116,29 @@ impl Stage {
         let mouse = self.mouse;
         let mut moving = false;
         for m in &mut self.marks {
-            if m.alone && m.drawn < 1.0 {
+            // An arrow waits for the words it comes from.
+            let waits = m.line == Shapes::Leader && m.bubble.as_ref().is_some_and(|b| b.grown.x < 0.6);
+            if m.alone && m.drawn < 1.0 && !waits {
                 m.drawn = (m.drawn + dt / 0.35).min(1.0);
                 moving = true;
             }
             let open = m.is_open();
-            let over = m.gone.is_none() && mouse.is_some_and(|(x, y)| {
+            m.seen.to = !m.hidden as u8 as f32;
+            moving |= m.seen.step(dt);
+            for s in &mut m.slide {
+                moving |= s.step(dt);
+            }
+            let over = m.is_here() && mouse.is_some_and(|(x, y)| {
                 let all = m.covers();
                 all.grow(4.0).contains(x, y) || (m.near.to > 0.5 && cross(all).grow(8.0).contains(x, y))
             });
-            m.near.to = over as u8 as f32;
+            // An answer shows its X all the time: it is the one thing that nobody asked to stay.
+            let is_card = m.is_here() && m.bubble.as_ref().is_some_and(|b| b.placed && b.sort == Sort::Answer);
+            m.near.to = if over { 1.0 } else if is_card { 0.62 } else { 0.0 };
             m.pop.to = (m.number.is_some() && m.drawn > 0.0 && m.gone.is_none()) as u8 as f32;
             moving |= m.near.step(dt) | m.pop.step(dt);
             if let Some(b) = &mut m.bubble {
-                b.grown.to = open as u8 as f32;
+                b.grown.to = (open && b.placed) as u8 as f32;
                 moving |= b.grown.step(dt);
                 if m.gone.is_some_and(|g| g >= 0.0) {
                     let (x, y) = b.root.center();
@@ -783,47 +1166,31 @@ impl Stage {
         moving
     }
 
-    /// Lays out the words and moves their glass when they grow.
+    /// Lays out the words, and finds a place for those that have none or another size now.
     fn lay_bubbles(&mut self) -> HashMap<u32, Laid<Tap>> {
         let mut out = HashMap::new();
         for n in 0..self.marks.len() {
             let m = &self.marks[n];
             let Some(b) = m.bubble.as_ref().filter(|_| m.is_open()) else { continue };
-            let v = self.talk(m.id, &b.text);
-            let (id, about, placed, side) = (m.id, m.about, b.placed, b.side);
-            let l = self.ui.lay(v, None, None);
-            let size = (l.w, l.h);
-            out.insert(id, l);
-            if !placed {
-                let line = self.marks[n].strokes.iter().flat_map(|s| &s.pts).fold(about, |a, p| {
-                    let dot = Rect::new(p[0], p[1], 0.1, 0.1);
-                    Some(a.map_or(dot, |a| a.union(dot)))
-                });
-                let (r, side) = match line {
-                    // Its own mark is not in the way of itself.
-                    Some(a) => {
-                        let gone = std::mem::replace(&mut self.marks[n].gone, Some(0.0));
-                        let found = self.place(size, a, APART);
-                        self.marks[n].gone = gone;
-                        found
-                    }
-                    // Under the petals, and under the glass that hangs there.
-                    None => {
-                        let low = self.keep_free.iter().fold(self.nest.1 + 34.0, |y, r| y.max(r.bottom()));
-                        (Rect::new(self.nest.0 - size.0 * 0.5, low + 10.0, size.0, size.1), Side::Below)
-                    }
-                };
-                if let Some(b) = &mut self.marks[n].bubble {
-                    b.side = side;
-                    settle_at(b, r);
-                }
-            } else if let Some(b) = &mut self.marks[n].bubble {
-                let old = Rect::new(b.at[0].to, b.at[1].to, b.at[2].to, b.at[3].to);
-                if (old.w - size.0).abs() > 0.5 || (old.h - size.1).abs() > 0.5 {
-                    let r = regrow(old, size, side, about);
-                    settle_at(b, r);
+            let (id, placed, fresh) = (m.id, b.placed, b.fresh);
+            if !placed && self.waits > 0.0 && b.sort != Sort::Caption {
+                continue;
+            }
+            let v = self.talk(id, b, b.shape);
+            let mut l = self.ui.lay(v, None, None);
+            if !placed || fresh {
+                let shape = b.shape;
+                self.settle(id, (l.w, l.h));
+                let Some(b) = &mut self.marks[n].bubble else { continue };
+                b.fresh = false;
+                if b.shape != shape {
+                    let m = &self.marks[n];
+                    let Some(b) = &m.bubble else { continue };
+                    let v = self.talk(id, b, b.shape);
+                    l = self.ui.lay(v, None, None);
                 }
             }
+            out.insert(id, l);
         }
         out
     }
@@ -834,11 +1201,11 @@ impl Stage {
             return;
         }
         let r = now(b);
-        let round = r.h.min(40.0) * 0.5;
         c.save();
-        c.fade((grown * 3.0).min(1.0));
-        let tint = self.taste.bubble.map_or(Color::CLEAR, |b| b.a(0.86));
-        c.glass(&Glass { bar: r, bar_radius: round, tint, ..Glass::default() });
+        c.fade((grown * 2.0).min(1.0));
+        // Light on a light page and dark on a dark one, and the words are the opposite.
+        let tint = self.taste.bubble.unwrap_or(Color::CLEAR);
+        c.glass(&Glass { tint, ..Glass::sheet(r, round_of(b, r)) });
         c.restore();
     }
 
@@ -868,9 +1235,8 @@ impl Stage {
         let l = self.ui.lay(label, None, None);
         c.save();
         c.zoom(x, y, grow);
-        c.shadow(r, r.w * 0.42, 5.0, Color::BLACK.a(0.30), false);
-        let hues = if ink == OWN { CLAY } else { Hues([ink.mix(Color::BLACK, 0.45), ink, ink.mix(Color::WHITE, 0.30), ink.mix(Color::WHITE, 0.78)]) };
-        c.tile(r, r.w * 0.44, &hues, number as f32 * 1.7, 0.4);
+        c.shadow(r, r.w * 0.5, 4.0, Color::BLACK.a(0.30), false);
+        c.round(r, r.w * 0.5, ink.mix(Color::BLACK, 0.12));
         self.ui.draw(&l, x - l.w * 0.5, y - l.h * 0.5, c);
         c.restore();
     }
@@ -904,23 +1270,33 @@ fn now(b: &Bubble) -> Rect {
     Rect::new(b.at[0].x, b.at[1].x, b.at[2].x.max(4.0), b.at[3].x.max(4.0))
 }
 
-fn settle_at(b: &mut Bubble, r: Rect) {
-    b.placed = true;
-    for (s, g) in b.at.iter_mut().zip([r.x, r.y, r.w, r.h]) {
-        s.to = g;
-    }
+fn round_of(b: &Bubble, r: Rect) -> f32 {
+    let most = if b.sort == Sort::Caption { 12.0 } else { 13.0 };
+    (r.h * 0.5).min(most)
 }
 
-/// Words were added: the bubble grows away from what it talks about.
-fn regrow(old: Rect, size: Spot, side: Side, about: Option<Rect>) -> Rect {
-    let (w, h) = size;
-    let middle = about.map_or(old.center(), |_| old.center());
-    match side {
-        Side::Right => Rect::new(old.x, middle.1 - h * 0.5, w, h),
-        Side::Left => Rect::new(old.right() - w, middle.1 - h * 0.5, w, h),
-        Side::Below => Rect::new(middle.0 - w * 0.5, old.y, w, h),
-        Side::Above => Rect::new(middle.0 - w * 0.5, old.bottom() - h, w, h),
-    }
+/// The line that belongs to where the thing and the words are now.
+fn redraw(m: &mut Mark, width: f32) {
+    let Some(a) = m.about else { return };
+    m.strokes = match m.line {
+        Shapes::None => Vec::new(),
+        Shapes::Around => ink::around(a, width),
+        Shapes::Under => ink::underline(a, width),
+        Shapes::Over => ink::highlight(a),
+        Shapes::Arrow(from) => ink::arrow(from, nearest(a.grow(6.0), from), width * 1.08),
+        Shapes::Leader => {
+            let Some(b) = m.bubble.as_ref().filter(|b| b.placed) else { return };
+            let words = b.rect();
+            let end = nearest(a.grow(5.0), nearest(words, a.center()));
+            let start = nearest(words.grow(-6.0), end);
+            if (start.0 - end.0).hypot(start.1 - end.1) < 16.0 { Vec::new() } else { ink::arrow(start, end, width) }
+        }
+        // A dot is enough to bring the glider here; the number pops up under its nose.
+        Shapes::Dot => {
+            let (x, y) = badge(a).center();
+            ink::underline(Rect::new(x - 1.0, y - 5.0, 2.0, 1.0), 0.01)
+        }
+    };
 }
 
 fn nearest(r: Rect, p: Spot) -> Spot {
@@ -1039,6 +1415,7 @@ mod tests {
         s.show(&Show::Circle { on: target(), label: Some("My pick".into()) }, Some(Rect::new(300.0, 300.0, 80.0, 30.0)));
         s.show(&Show::Spotlight { on: target() }, Some(Rect::new(300.0, 300.0, 80.0, 30.0)));
         s.show(&Show::Unmark, None);
+        play(&mut s, 0.02);
         assert!(s.dim.to == 0.0 && s.marks.iter().all(|m| m.gone.is_some()));
     }
 
@@ -1136,22 +1513,6 @@ mod tests {
     }
 
     #[test]
-    fn it_knows_what_it_points_at() {
-        let mut s = Stage::new(1152.0, 720.0);
-        assert!(!s.is_pointing() && s.marked().is_empty());
-        let area = Rect::new(300.0, 300.0, 80.0, 30.0);
-        s.show(&Show::Circle { on: target(), label: None }, Some(area));
-        play(&mut s, 2.5);
-        assert!(s.is_pointing() && s.marked().iter().any(|r| r.intersect(area) == area), "{:?}", s.marked());
-        s.clear();
-        s.home();
-        play(&mut s, 1.5);
-        assert!(!s.is_pointing() && s.marked().is_empty(), "{:?}", s.marked());
-        s.show(&Show::Spotlight { on: target() }, Some(area));
-        assert!(s.is_pointing() && s.marked()[0].intersect(area) == area);
-    }
-
-    #[test]
     fn the_line_round_a_window_comes_moves_and_goes() {
         let mut s = Stage::new(1152.0, 720.0);
         let a = Rect::new(200.0, 200.0, 500.0, 300.0);
@@ -1164,6 +1525,108 @@ mod tests {
         assert!(s.rim(None));
         assert_eq!(play(&mut s, 1.5), Beat::Still);
         assert!(!s.has_rim());
+    }
+
+    fn say(text: &str) -> Show {
+        Show::Say { text: text.into(), near: None }
+    }
+    fn note(text: &str) -> Show {
+        Show::Say { text: text.into(), near: Some(target()) }
+    }
+    fn words(s: &Stage, id: u32) -> Rect {
+        s.marks.iter().find(|m| m.id == id).unwrap().bubble.as_ref().unwrap().rect()
+    }
+
+    /// Words on the left half of the screen, and nothing on the right.
+    fn half(w: f32, h: f32) -> Ground {
+        let (wide, tall) = ((w / crate::room::CELL) as usize, (h / crate::room::CELL) as usize);
+        Ground { wide, tall, busy: (0..wide * tall).map(|n| if n % wide < wide / 2 { 220 } else { 0 }).collect() }
+    }
+
+    #[test]
+    fn an_answer_goes_where_the_screen_is_free_and_all_of_it_is_seen() {
+        let orb = Rect::new(500.0, 0.0, 150.0, 80.0);
+        for text in ["Nine.".to_owned(), "It costs less there. ".repeat(12), "This is a sentence that says something, and it is not short. ".repeat(60), "word ".repeat(1600)] {
+            let mut s = Stage::new(1152.0, 720.0).works_in(Rect::new(0.0, 0.0, 1152.0, 680.0));
+            s.orb_at((576.0, 40.0), &[orb]);
+            s.ground(half(1152.0, 720.0));
+            let id = s.show(&say(&text), None).unwrap();
+            play(&mut s, 1.0);
+            let r = words(&s, id);
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= 1152.0 && r.bottom() <= 680.0, "{} letters: {r:?}", text.len());
+            let i = r.intersect(orb);
+            assert!(i.w * i.h < 0.1, "{} letters: {r:?}", text.len());
+            if text.len() < 1000 {
+                assert!(r.x >= 570.0, "in the free half: {r:?}");
+            }
+            // The glass is as large as its words.
+            let b = s.marks[0].bubble.as_ref().unwrap();
+            let v = s.talk(id, b, b.shape);
+            let l = s.ui.lay(v, None, None);
+            assert!((l.w - r.w).abs() < 1.0 && (l.h - r.h).abs() < 1.0, "{} {} {r:?}", l.w, l.h);
+        }
+    }
+
+    #[test]
+    fn a_new_answer_takes_the_place_of_the_old_and_a_longer_one_goes_on() {
+        let mut s = Stage::new(1152.0, 720.0);
+        let one = s.answer("It is nine.");
+        play(&mut s, 0.5);
+        assert_eq!(s.answer("It is nine.\n\nShall I wake you?"), one);
+        play(&mut s, 0.5);
+        let two = s.answer("Rain, all day.");
+        assert_ne!(one, two);
+        play(&mut s, 0.8);
+        assert_eq!(s.marks.len(), 1);
+        s.caption("and tomorrow");
+        s.unmark();
+        play(&mut s, 0.8);
+        assert_eq!(s.marks.len(), 1, "what he says stays");
+        s.caption("");
+        play(&mut s, 0.8);
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn notes_never_lie_on_each_other_or_on_what_they_are_about() {
+        let mut s = Stage::new(1152.0, 720.0);
+        let all: Vec<Rect> = (0..5).map(|n| Rect::new(420.0, 200.0 + 34.0 * n as f32, 220.0, 24.0)).collect();
+        let ids: Vec<u32> = all.iter().map(|a| s.show(&note("This one is the cheapest of all that leave before noon"), Some(*a)).unwrap()).collect();
+        play(&mut s, 2.5);
+        let notes: Vec<Rect> = ids.iter().map(|i| words(&s, *i)).collect();
+        for (n, a) in notes.iter().enumerate() {
+            assert!(all.iter().all(|t| t.intersect(*a).w * t.intersect(*a).h < 1.0), "{a:?}");
+            assert!(notes[n + 1..].iter().all(|b| b.intersect(*a).w * b.intersect(*a).h < 1.0), "{notes:?}");
+        }
+    }
+
+    #[test]
+    fn a_note_goes_along_hides_and_comes_back() {
+        let mut s = Stage::new(1152.0, 720.0);
+        let a = Rect::new(300.0, 400.0, 90.0, 26.0);
+        let id = s.show(&note("Press this"), Some(a)).unwrap();
+        play(&mut s, 3.0);
+        let r = words(&s, id);
+        s.moved(id, Rect { y: 340.0, ..a });
+        assert_eq!(words(&s, id), Rect { y: r.y - 60.0, ..r }, "it belongs to its thing at once");
+        assert!((s.marks[0].slide[1].x - 60.0).abs() < 0.1, "and glides there");
+        play(&mut s, 0.5);
+        assert!(s.marks[0].slide[1].x.abs() < 0.2);
+        s.hide(id, true);
+        play(&mut s, 0.5);
+        assert!(s.marks[0].seen.x < 0.02 && s.tied().count() == 1);
+        // It comes back at the edge: the words are on the screen again, beside it.
+        s.moved(id, Rect::new(4.0, 690.0, 90.0, 26.0));
+        s.hide(id, false);
+        play(&mut s, 0.5);
+        let r = words(&s, id);
+        assert!(s.marks[0].seen.x > 0.98 && r.x >= 0.0 && r.bottom() <= 720.0 && r.intersect(Rect::new(4.0, 690.0, 90.0, 26.0)).w < 0.1, "{r:?}");
+        // To another screen and still whole.
+        let mut other = Stage::new(1000.0, 700.0);
+        other.put(s.take(id).unwrap(), Rect::new(500.0, 300.0, 90.0, 26.0));
+        play(&mut other, 1.0);
+        assert!(s.tied().count() == 0 && other.tied().next().unwrap().1.x == 500.0);
+        assert!((words(&other, id).center().0 - 545.0).abs() < 320.0);
     }
 
     #[test]

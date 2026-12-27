@@ -28,9 +28,129 @@ enum Block {
     Rule,
 }
 
+/// Size and colour of all words. On a card over the screen both can be others than in the window.
+#[derive(Clone, Copy)]
+struct Look {
+    size: f32,
+    ink: Color,
+}
+
+impl Look {
+    fn ty(self, t: Type) -> Type {
+        Type { size: t.size * self.size, line: t.line * self.size, ..t }
+    }
+    fn faint(self, a: f32) -> Color {
+        self.ink.a(a)
+    }
+}
+
 /// `order` is the place of this text on the page, for selecting across paragraphs.
 pub fn prose<M: Clone + 'static>(text: &str, order: u64, say: impl Fn(Pressed) -> M + Clone + 'static) -> View<M> {
-    let blocks = blocks(text);
+    stack(&blocks(text, " "), order, Look { size: 1.0, ink: INK }, true, say)
+}
+
+/// Nothing in it but one stretch of words: no list, no title, no sign.
+pub fn is_plain(text: &str) -> bool {
+    match &blocks(text, "\n")[..] {
+        [] => true,
+        [Block::Words(t)] => !t.contains('\n') && spans(t).1.is_empty(),
+        _ => false,
+    }
+}
+
+/// An answer on a card over the screen, in columns of the same width. Nothing in it can be pressed.
+pub fn columns<M: Clone + 'static>(text: &str, columns: usize, wide: f32, gutter: f32, size: f32, ink: Color, nothing: M) -> View<M> {
+    let look = Look { size, ink };
+    let say = move |_| nothing.clone();
+    let parts = share(blocks(text, "\n"), columns, wide, look);
+    let one = parts.len() == 1;
+    row(parts.iter().map(|p| {
+        let v = stack(p, 0, look, false, say.clone());
+        // One column is as narrow as its words. Several are all alike, so that they stand in line.
+        if one { v.max_w(wide) } else { v.w(wide) }
+    }))
+    .top()
+    .gap(gutter)
+}
+
+/// Shares blocks out so that all columns are about equally long. A long paragraph is cut between two sentences.
+fn share(all: Vec<Block>, columns: usize, wide: f32, look: Look) -> Vec<Vec<Block>> {
+    if columns < 2 {
+        return vec![all];
+    }
+    let read = look.ty(READ);
+    let per_line = (wide / (read.size * 0.5)).max(8.0);
+    let tall = |b: &Block| {
+        let lines = |t: &str| t.split('\n').map(|l| (l.chars().count() as f32 / per_line).ceil().max(1.0)).sum::<f32>() * read.line;
+        S5 + match b {
+            Block::Words(t) | Block::Title(t) | Block::Quote(t) => lines(t),
+            Block::Item { text, .. } => lines(text) - 6.0,
+            Block::Code { text, .. } => text.lines().count() as f32 * 16.0 * look.size + 34.0,
+            Block::Table(rows) => rows.len() as f32 * 28.0,
+            Block::Rule => 1.0,
+        }
+    };
+    // Small pieces can be shared out evenly.
+    let mut pieces: Vec<(Block, bool)> = Vec::new();
+    for b in all {
+        match b {
+            Block::Words(t) if t.chars().count() > 160 => {
+                let mut first = true;
+                for s in sentences(&t) {
+                    pieces.push((Block::Words(s), !std::mem::take(&mut first)));
+                }
+            }
+            b => pieces.push((b, false)),
+        }
+    }
+    let whole: f32 = pieces.iter().map(|(b, on)| tall(b) - if *on { S5 } else { 0.0 }).sum();
+    let mut out: Vec<Vec<Block>> = vec![Vec::new()];
+    let (mut full, mut left) = (0.0, whole);
+    let mut goal = whole / columns as f32;
+    for (n, (b, goes_on)) in pieces.iter().enumerate() {
+        let h = tall(b) - if *goes_on { S5 } else { 0.0 };
+        // A title stays with what follows it.
+        let need = if matches!(b, Block::Title(_)) { h + pieces.get(n + 1).map_or(0.0, |(b, _)| tall(b)) } else { h };
+        if out.len() < columns && full > 0.0 && full + need * 0.5 > goal {
+            left -= full;
+            goal = left / (columns - out.len()) as f32;
+            full = 0.0;
+            out.push(Vec::new());
+        }
+        full += h;
+        let Some(column) = out.last_mut() else { continue };
+        match (column.last_mut(), b) {
+            (Some(Block::Words(t)), Block::Words(more)) if *goes_on => {
+                t.push(' ');
+                t.push_str(more);
+            }
+            _ => column.push(b.clone()),
+        }
+    }
+    out
+}
+
+fn sentences(t: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut words = t.split(' ').peekable();
+    while let Some(w) = words.next() {
+        let Some(last) = out.last_mut() else { break };
+        if !last.is_empty() {
+            last.push(' ');
+        }
+        last.push_str(w);
+        // Bold words and code are never cut in the middle.
+        let whole = last.matches("**").count() % 2 == 0 && last.matches('`').count() % 2 == 0;
+        let ends = w.ends_with(['.', '!', '?', ':', '\u{3002}', '\u{964}']) && last.chars().count() > 30;
+        let ends = ends || last.chars().count() > 240;
+        if ends && whole && words.peek().is_some() {
+            out.push(String::new());
+        }
+    }
+    out
+}
+
+fn stack<M: Clone + 'static>(blocks: &[Block], order: u64, look: Look, select: bool, say: impl Fn(Pressed) -> M + Clone + 'static) -> View<M> {
     let mut kids = Vec::with_capacity(blocks.len());
     for (n, b) in blocks.iter().enumerate() {
         let at = order * 1000 + n as u64;
@@ -41,50 +161,60 @@ pub fn prose<M: Clone + 'static>(text: &str, order: u64, say: impl Fn(Pressed) -
             _ if tight => S2,
             _ => S5,
         };
-        kids.push(block(b, at, say.clone()).margin(above, 0.0, 0.0, 0.0));
+        kids.push(block(b, select.then_some(at), look, say.clone()).margin(above, 0.0, 0.0, 0.0));
     }
     col(kids)
 }
 
-fn block<M: Clone + 'static>(b: &Block, at: u64, say: impl Fn(Pressed) -> M + Clone + 'static) -> View<M> {
+fn block<M: Clone + 'static>(b: &Block, at: Option<u64>, look: Look, say: impl Fn(Pressed) -> M + Clone + 'static) -> View<M> {
+    // On a card nothing is marked with the mouse: it goes through.
+    let mark = |v: View<M>| match at {
+        Some(at) => v.select(at),
+        None => v,
+    };
+    let read = look.ty(READ);
     match b {
-        Block::Words(t) => inline(t, READ, say).select(at),
-        Block::Title(t) => inline(t, LEAD, say).select(at),
-        Block::Quote(t) => row([gap(2.0).full_h().round(1.0).fill(Color::WHITE.a(0.22)), inline(t, READ, say).ink(INK2).select(at).grow()]).gap(S5),
+        Block::Words(t) => mark(inline(t, read, say)),
+        Block::Title(t) => mark(inline(t, look.ty(if at.is_some() { LEAD } else { Type { weight: 620, ..LEAD } }), say)),
+        Block::Quote(t) => row([gap(2.0).full_h().round(1.0).fill(look.faint(0.22)), mark(inline(t, read, say)).ink(look.faint(0.60)).grow()]).gap(S5),
         Block::Rule => rule(),
         Block::Item { number, deep, text } => {
             let sign = match number {
-                Some(n) => row([line(format!("{n}."), COUNT)]).w(17.0).h(READ.line).center().ink(INK3),
-                None => row([gap(4.0).round(2.0).fill(INK3)]).w(17.0).h(READ.line).center().pad4(0.0, 0.0, 0.0, 3.0),
+                Some(n) => row([line(format!("{n}."), look.ty(COUNT))]).w(17.0).h(read.line).center().ink(look.faint(0.38)),
+                None => row([gap(4.0).round(2.0).fill(look.faint(0.38))]).w(17.0).h(read.line).center().pad4(0.0, 0.0, 0.0, 3.0),
             };
-            row([sign.keep_size(), inline(text, READ, say).select(at).grow()]).top().pad4(0.0, 0.0, 0.0, *deep as f32 * 17.0)
+            row([sign.keep_size(), mark(inline(text, read, say)).grow()]).top().pad4(0.0, 0.0, 0.0, *deep as f32 * 17.0)
         }
-        Block::Code { lang, text } => code(lang, text, at, say),
-        Block::Table(rows) => table(rows, say),
+        Block::Code { lang, text } => code(lang, text, at, look, say),
+        Block::Table(rows) => table(rows, look, say),
     }
 }
 
-fn code<M: Clone + 'static>(lang: &str, text: &str, at: u64, say: impl Fn(Pressed) -> M) -> View<M> {
+fn code<M: Clone + 'static>(lang: &str, text: &str, at: Option<u64>, look: Look, say: impl Fn(Pressed) -> M) -> View<M> {
     let copy = row([icon(Pic::Copy, 13.0)])
         .size(24.0, 22.0)
         .center()
         .middle()
         .round(7.0)
-        .ink(INK3)
+        .ink(look.faint(0.38))
         .hover(LIFT)
         .hover_ink(INK)
         .tip("Copy")
         .press(say(Pressed::CopyCode(text.to_owned())));
-    col([
-        row([line(if lang.is_empty() { "text" } else { lang }.to_owned(), TINY).ink(INK3), space(), copy]).center().pad4(3.0, 4.0, 0.0, 12.0),
-        words(text.to_owned(), CODE).select(at).pad4(0.0, 12.0, 10.0, 12.0),
-    ])
+    let body = words(text.to_owned(), look.ty(CODE));
+    match at {
+        Some(at) => col([
+            row([line(if lang.is_empty() { "text" } else { lang }.to_owned(), TINY).ink(INK3), space(), copy]).center().pad4(3.0, 4.0, 0.0, 12.0),
+            body.select(at).pad4(0.0, 12.0, 10.0, 12.0),
+        ]),
+        None => body.pad2(8.0, 12.0),
+    }
     .round(10.0)
-    .fill(Color::BLACK.a(0.34))
+    .fill(if at.is_some() { Color::BLACK.a(0.34) } else { look.faint(0.07) })
     .ring(LINE)
 }
 
-fn table<M: Clone + 'static>(rows: &[Vec<String>], say: impl Fn(Pressed) -> M + Clone + 'static) -> View<M> {
+fn table<M: Clone + 'static>(rows: &[Vec<String>], look: Look, say: impl Fn(Pressed) -> M + Clone + 'static) -> View<M> {
     let wide = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
     let tracks: Vec<Track> = (0..wide)
         .map(|c| Track::Part(rows.iter().filter_map(|r| r.get(c)).map(|t| t.chars().count()).max().unwrap_or(1).clamp(5, 30) as f32))
@@ -96,8 +226,8 @@ fn table<M: Clone + 'static>(rows: &[Vec<String>], say: impl Fn(Pressed) -> M + 
         }
         let cells = (0..wide).map(|c| {
             let t = r.get(c).map_or("", String::as_str);
-            let ty = if n == 0 { SMALL } else { BODY };
-            row([inline(t, ty, say.clone()).ink(if n == 0 { INK3 } else { INK })]).pad2(S4, S5)
+            let ty = look.ty(if n == 0 { SMALL } else { BODY });
+            row([inline(t, ty, say.clone()).ink(if n == 0 { look.faint(0.5) } else { look.ink })]).pad2(S4, S5)
         });
         out.push(grid(&tracks, cells).full());
     }
@@ -168,13 +298,14 @@ fn link(s: &str) -> Option<(&str, &str, &str)> {
     (url.starts_with("https://") || url.starts_with("http://")).then_some((name, url, after))
 }
 
-fn blocks(text: &str) -> Vec<Block> {
+/// `joint` stands between the lines of one paragraph.
+fn blocks(text: &str, joint: &str) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
     let mut open: Option<(String, Vec<&str>)> = None;
     let mut para: Vec<&str> = Vec::new();
     let flush = |para: &mut Vec<&str>, out: &mut Vec<Block>| {
         if !para.is_empty() {
-            out.push(Block::Words(para.join(" ")));
+            out.push(Block::Words(para.join(joint)));
             para.clear();
         }
     };
@@ -261,7 +392,7 @@ mod tests {
 
     #[test]
     fn reads_the_usual_blocks() {
-        let b = blocks("## Costs\nFood went\nup.\n\n- rice\n- oil\n  and more\n1. call\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn a() {}\n```\n> note\n---");
+        let b = blocks("## Costs\nFood went\nup.\n\n- rice\n- oil\n  and more\n1. call\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```rust\nfn a() {}\n```\n> note\n---", " ");
         assert_eq!(b[0], Block::Title("Costs".into()));
         assert_eq!(b[1], Block::Words("Food went up.".into()));
         assert_eq!(b[3], Block::Item { number: None, deep: 0, text: "oil and more".into() });
@@ -275,7 +406,7 @@ mod tests {
     fn half_written_answers_never_break() {
         let all = "# Hi **there** `code` [x](https://a.b) | a | é 🌍\n```py\nprint(1)\n```\n| a | b |\n|--";
         for (n, _) in all.char_indices() {
-            let _ = blocks(&all[..n]);
+            let _ = blocks(&all[..n], " ");
             let (t, m, _) = spans(&all[..n]);
             assert!(m.iter().all(|m| t.is_char_boundary(m.from) && t.is_char_boundary(m.to)));
         }
@@ -293,5 +424,22 @@ mod tests {
     #[test]
     fn sums_are_not_italics() {
         assert_eq!(spans("2 * 3 * 4").0, "2 * 3 * 4");
+    }
+
+    #[test]
+    fn long_words_are_shared_out_and_nothing_is_lost() {
+        let text = "First comes a sentence of some length. ".repeat(40) + "\n\n- one\n- two\n\n## End\nLast words.";
+        let look = Look { size: 1.0, ink: INK };
+        for n in 1..=4 {
+            let parts = share(blocks(&text, "\n"), n, 300.0, look);
+            assert_eq!(parts.len(), n);
+            let words: usize = parts.iter().flatten().map(|b| match b {
+                Block::Words(t) | Block::Title(t) | Block::Item { text: t, .. } => t.split_whitespace().count(),
+                _ => 0,
+            }).sum();
+            assert_eq!(words, 40 * 7 + 2 + 1 + 2);
+            assert!(parts.iter().all(|p| !p.is_empty() && !matches!(p.last(), Some(Block::Title(_)))));
+        }
+        assert!(is_plain("Just this.") && !is_plain("a\nb") && !is_plain("**a**") && !is_plain("- a"));
     }
 }

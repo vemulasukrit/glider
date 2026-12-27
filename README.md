@@ -15,11 +15,13 @@ Glider puts a white cursor into Claude's message box. Press it and talk. It sees
 - "Film this window for three seconds and attach it to my reply."
 - "Look at the note I'm holding up and make a list from it."
 
-![It hears you, it works, it answers](docs/states.png)
+![It hears you, it works, it is done](docs/states.png)
+
+![It answers on the screen, where there is room](docs/answer.png)
 
 ![It asks and it points](docs/pointing.png)
 
-<sub>The picture of the message box is the real Claude app. The two after it are drawn by Glider itself over pretend windows.</sub>
+<sub>The picture of the message box is the real Claude app. The ones after it are drawn by Glider itself over pretend windows.</sub>
 
 ## Install
 
@@ -50,6 +52,7 @@ An update brings new code that can control your PC, just like the first install.
 - **Thinking** is done by the Claude app you already have, under your own sign-in and from your own plan. Glider never sees an account, a password or a key.
 - **Hearing** is Claude Code's own voice typing. Sound goes to Anthropic, as with normal voice typing, and only after you have pressed the cursor.
 - **Languages:** type in any language. For speaking, voice typing knows 20 of them, one at a time: say "listen to me in German". Answers are shown as text.
+- **Answers** are written on the screen, next to the thing they are about or in a free spot. Notes follow when you scroll or move the window, hide when their thing is out of sight, and never get in the way of a click. The pill at the top only says what Glider is doing. Press the × on a note, or Esc twice, to clear them.
 - **Your screen:** while Glider is on, it watches the screen on your own PC. With every question it sends Claude a fresh picture if something has changed. Nothing goes to Claude while you ask for nothing.
 - **Your camera** stays off until you ask for it and say yes. A small window then shows what it sees, for a few seconds. The picture goes to Claude and is not saved.
 - **Any app.** Nothing in Glider is made for one app, website or game.

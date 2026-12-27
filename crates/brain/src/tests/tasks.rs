@@ -490,13 +490,17 @@ async fn an_answer_ends_a_question_and_is_said_once() {
 #[tokio::test(start_paused = true)]
 async fn a_circle_goes_when_the_page_below_it_does() {
     let s = stage(mail(), &["circle 5 \"This one\"\ndone \"Marked\"", "done \"Here\""]);
-    let is_tidy = |s: &Stage| s.face.log().iter().any(|l| l.to_lowercase().contains("unmark"));
+    let count = |s: &Stage, what: &str| s.face.log().iter().filter(|l| l.contains(what)).count();
     s.ask("which one is for files").await;
     s.wait(2000).await;
-    assert!(!is_tidy(&s), "it is still there to be read");
-    s.desk.change(|scene| scene.window.as_mut().unwrap().title = "Seats".into());
+    assert_eq!((count(&s, "Unmark"), count(&s, "note is Away")), (1, 0), "it is still there to be read: {:?}", s.face.log());
+    s.desk.change(|scene| {
+        scene.window.as_mut().unwrap().title = "Seats".into();
+        scene.items.clear();
+    });
     s.ask("what is this page").await;
-    assert!(is_tidy(&s), "{:?}", s.face.log());
+    // Hidden while the page is another one, and gone as soon as something new is said.
+    assert_eq!((count(&s, "Unmark"), count(&s, "note is Away")), (2, 1), "{:?}", s.face.log());
 }
 
 #[tokio::test(start_paused = true)]

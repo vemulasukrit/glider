@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use glider_core::{Approval, Area, Decision, Drawing, Face, Picture, Placed, Point, Question, Spend, Status, trail};
+use glider_core::face::Whereabouts;
 use glider_screens::window::Facts;
 use glider_shell::Waker;
 use tokio::sync::oneshot;
@@ -23,6 +24,10 @@ pub enum News {
     Heard { words: String, finished: bool },
     Saying(String),
     Show(Placed),
+    /// What the list of controls says about the target of a note.
+    Whereabouts(u32, Whereabouts),
+    /// Things in the front window that nothing may cover.
+    Controls(Vec<Area>),
     Spend(Spend),
     Fly { to: Point, press: bool },
     /// The caret that Glider types at, or none.
@@ -151,6 +156,12 @@ impl Face for Link {
     }
     fn show(&self, what: Placed) {
         self.tell(News::Show(what));
+    }
+    fn whereabouts(&self, key: u32, now: Whereabouts) {
+        self.tell(News::Whereabouts(key, now));
+    }
+    fn controls(&self, all: Vec<Area>) {
+        self.tell(News::Controls(all));
     }
     fn spend(&self, s: Spend) {
         self.tell(News::Spend(s));

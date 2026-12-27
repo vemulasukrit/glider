@@ -1,12 +1,12 @@
 //! The petals and their glass on the real screen. The drawing never catches the mouse; three
 //! small empty windows lie exactly over what is seen and do that. The layer is small and goes
-//! wherever the petals go: over the top edge, on a window, next to the mouse, to another screen.
+//! wherever the petals go: over the top edge, on a window, to another screen.
 
 use anyhow::Result;
-use glider_core::{Area, Point, Screen, Status};
+use glider_core::{Area, Point, Screen};
 use glider_screens::bar::{ANCHOR, Bar, Facts, LAYER, Tap};
 use glider_screens::orb::Beat;
-use glider_screens::seat::{Desk, Minded, Room, Seat, Style};
+use glider_screens::seat::{Desk, Room, Seat, Style};
 use glider_shell::{Kind, Pane};
 use glider_ui::{Canvas, Event, Rect, Reply};
 
@@ -20,15 +20,11 @@ pub struct Ground {
     pub area: Area,
     pub scale: f32,
     pub main: bool,
-    /// Something here is being pointed at.
-    pub pointing: bool,
-    /// Places that must stay in sight, in units.
-    pub marks: Vec<Rect>,
 }
 
 impl Ground {
     pub fn of(s: &Screen) -> Ground {
-        Ground { area: s.area, scale: s.scale, main: s.main, ..Ground::default() }
+        Ground { area: s.area, scale: s.scale, main: s.main }
     }
     fn px(&self, (x, y): (f32, f32)) -> (f32, f32) {
         (self.area.x as f32 + x * self.scale, self.area.y as f32 + y * self.scale)
@@ -52,7 +48,6 @@ pub struct OrbView {
     /// The screen it is on, or on its way to. The bar counts in units of this screen.
     on: Ground,
     crossing: bool,
-    minded: Minded,
     /// Which of the catching windows the mouse is in.
     inside: isize,
     /// The windows are new, and the user was typing into the old one.
@@ -75,25 +70,18 @@ fn panes(kit: &Kit, area: Area) -> Result<(Pane, [Pane; 3], Option<Look>)> {
 }
 
 /// What the bar has to know about one screen.
-fn desk_on(g: &Ground, pointing: bool, mouse: Option<(f32, f32)>, window: Option<&Found>, always_top: bool) -> Desk {
-    let corner = (g.area.x, g.area.y);
-    let here = |(x, y): &(f32, f32)| g.area.contains(Point::new(*x as i32, *y as i32));
+fn desk_on(g: &Ground, window: Option<&Found>, always_top: bool) -> Desk {
     Desk {
         size: (g.area.w as f32 / g.scale, g.area.h as f32 / g.scale),
-        mouse: mouse.filter(here).map(|(x, y)| ((x - corner.0 as f32) / g.scale, (y - corner.1 as f32) / g.scale)),
-        marks: g.marks.clone(),
-        pointing,
-        window: window.map(|w| Room { id: w.id, area: to_units(w.area, corner, g.scale), shut: w.shut, buttons: w.buttons as f32 / g.scale }),
+        window: window.map(|w| Room { id: w.id, area: to_units(w.area, (g.area.x, g.area.y), g.scale), shut: w.shut, buttons: w.buttons as f32 / g.scale }),
         always_top,
     }
 }
 
-/// Finds the screen for what is going on, and leaves its desk in the facts. Work in a window
-/// and pointing next to the mouse happen where they happen; everything else on the main screen.
-/// `was` is where it sits now, and on which screen.
-fn choose(f: &mut Facts, was: (&Seat, Option<usize>), all: &[Ground], mouse: Option<(f32, f32)>, window: Option<&Found>, always_top: bool) -> usize {
+/// Finds the screen for what is going on, and leaves its desk in the facts. Work in a window happens where the window
+/// is; everything else on the main screen. `was` is where it sits now, and on which screen.
+fn choose(f: &mut Facts, was: (&Seat, Option<usize>), all: &[Ground], window: Option<&Found>, always_top: bool) -> usize {
     let main = all.iter().position(|g| g.main).unwrap_or(0);
-    let pointing = all.iter().any(|g| g.pointing);
     // A window may reach over two screens. It belongs to the one that has most of it. While the
     // petals sit on it, it takes clearly more than half to bring them to the other screen.
     let stays = was.1.filter(|_| was.0.style == Style::Window);
@@ -105,15 +93,13 @@ fn choose(f: &mut Facts, was: (&Seat, Option<usize>), all: &[Ground], mouse: Opt
         (0..all.len()).max_by_key(|n| part(*n)).filter(|n| part(*n) > 0)
     };
     let on_window = window.and_then(most);
-    let by_mouse = mouse.and_then(|(x, y)| all.iter().position(|g| g.area.contains(Point::new(x as i32, y as i32))));
-    for (n, style) in [(on_window, Style::Window), (by_mouse, Style::Mouse)] {
-        let Some(n) = n else { continue };
-        f.desk = desk_on(&all[n], pointing, mouse, window.filter(|_| on_window == Some(n)), always_top);
-        if f.seat(was.0).style == style {
+    if let Some(n) = on_window {
+        f.desk = desk_on(&all[n], window, always_top);
+        if f.seat(was.0).style == Style::Window {
             return n;
         }
     }
-    f.desk = desk_on(&all[main], pointing, mouse, window.filter(|_| on_window == Some(main)), always_top);
+    f.desk = desk_on(&all[main], window.filter(|_| on_window == Some(main)), always_top);
     main
 }
 
@@ -132,7 +118,6 @@ impl OrbView {
             scale: s.scale,
             on,
             crossing: false,
-            minded: Minded::default(),
             inside: 0,
             retype: false,
             before: 0,
@@ -173,37 +158,14 @@ impl OrbView {
         self.on.area
     }
 
-    /// Glider shows something and has time, so it matters where the user's mouse is.
-    fn minds_the_mouse(&self, always_top: bool, pointing: bool) -> bool {
-        pointing && self.facts.awake && !always_top && !matches!(self.facts.status, Status::Thinking | Status::Working { .. } | Status::YourTurn)
-    }
-
-    /// Where the user's mouse is, in desktop pixels.
-    pub fn mouse(&mut self, p: Point, now: f64, all: &[Ground], always_top: bool) {
-        if !self.minds_the_mouse(always_top, all.iter().any(|g| g.pointing)) {
-            return self.minded.forget();
-        }
-        let unit = all.iter().find(|g| g.area.contains(p)).map_or(1.0, |g| g.scale);
-        let at = (p.x as f32, p.y as f32);
-        if self.bar.style() == Style::Mouse {
-            self.minded.see(at, now, unit, self.bar.is_touched());
-        } else {
-            // It picks its place when it comes, not when the first mark was drawn.
-            self.minded.follow(at, now);
-        }
-    }
-
     /// Looks at everything around it and decides which screen it belongs to.
     pub fn look_around(&mut self, all: &[Ground], window: Option<&Found>, always_top: bool) {
         if all.is_empty() {
             return;
         }
-        if !self.minds_the_mouse(always_top, all.iter().any(|g| g.pointing)) {
-            self.minded.forget();
-        }
         let old = std::mem::take(&mut self.facts.desk);
         let was = (self.bar.sits(), all.iter().position(|g| g.same(&self.on)));
-        let n = choose(&mut self.facts, was, all, self.minded.at(), window, always_top);
+        let n = choose(&mut self.facts, was, all, window, always_top);
         self.due.dirty |= old != self.facts.desk;
         self.go_to(all[n].clone());
     }
@@ -358,21 +320,20 @@ pub fn shifted(e: Event, k: f32, dx: f32, dy: f32) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glider_core::Status;
 
     /// It sat nowhere before.
-    const NEW: (&Seat, Option<usize>) = (&Seat { style: Style::Rest, at: (0.0, 0.0), side: 0.0, choice: None }, None);
+    const NEW: (&Seat, Option<usize>) = (&Seat { style: Style::Rest, at: (0.0, 0.0) }, None);
 
     /// A laptop at 125% and a sharper screen at 200% on its left, a little higher.
     fn two() -> Vec<Ground> {
         vec![
-            Ground { area: Area::new(0, 0, 1920, 1200), scale: 1.25, main: true, ..Ground::default() },
-            Ground { area: Area::new(-3840, -300, 3840, 2160), scale: 2.0, ..Ground::default() },
+            Ground { area: Area::new(0, 0, 1920, 1200), scale: 1.25, main: true },
+            Ground { area: Area::new(-3840, -300, 3840, 2160), scale: 2.0, main: false },
         ]
     }
     fn working() -> Facts {
-        let mut f = Facts { awake: true, mic: true, away: true, ..Facts::default() };
-        f.tell(Status::Working { label: "Checking week 51".into() });
-        f
+        Facts { awake: true, mic: true, away: true, status: Status::Working { label: "Checking week 51".into() }, ..Facts::default() }
     }
     fn found(area: Area) -> Found {
         Found { id: 5, area, ..Found::default() }
@@ -382,38 +343,27 @@ mod tests {
     fn it_goes_to_the_screen_where_the_window_is() {
         let (all, mut f) = (two(), working());
         let w = found(Area::new(-3000, 300, 1600, 1000));
-        assert_eq!(choose(&mut f, NEW, &all, None, Some(&w), false), 1);
+        assert_eq!(choose(&mut f, NEW, &all, Some(&w), false), 1);
         assert_eq!(f.desk.size, (1920.0, 1080.0));
         assert_eq!(f.desk.window.unwrap().area, Rect::new(420.0, 300.0, 800.0, 500.0));
         // Most of it is on the laptop now.
         let w = found(Area::new(-200, 300, 1600, 800));
-        assert_eq!(choose(&mut f, NEW, &all, None, Some(&w), false), 0);
+        assert_eq!(choose(&mut f, NEW, &all, Some(&w), false), 0);
         // Half and half: it stays on the screen where it sits already.
         let w = found(Area::new(-850, 300, 1600, 800));
         let sits = Seat { style: Style::Window, ..*NEW.0 };
-        assert_eq!([0, 1].map(|n| choose(&mut f, (&sits, Some(n)), &all, None, Some(&w), false)), [0, 1]);
+        assert_eq!([0, 1].map(|n| choose(&mut f, (&sits, Some(n)), &all, Some(&w), false)), [0, 1]);
         // Maximised over there: the top of the main screen.
         let w = Found { shut: true, ..found(Area::new(-3840, -300, 3840, 2160)) };
-        assert_eq!(choose(&mut f, NEW, &all, None, Some(&w), false), 0);
+        assert_eq!(choose(&mut f, NEW, &all, Some(&w), false), 0);
         assert_eq!(f.seat(NEW.0).style, Style::Talk);
         // Moved to where no screen is.
         let w = found(Area::new(9000, 9000, 800, 600));
-        assert_eq!(choose(&mut f, NEW, &all, None, Some(&w), false), 0);
+        assert_eq!(choose(&mut f, NEW, &all, Some(&w), false), 0);
         assert!(f.desk.window.is_none());
         let w = found(Area::new(-3000, 300, 1600, 1000));
-        assert_eq!(choose(&mut f, NEW, &all, None, Some(&w), true), 0, "always at the top");
+        assert_eq!(choose(&mut f, NEW, &all, Some(&w), true), 0, "always at the top");
         assert_eq!(f.seat(NEW.0).style, Style::Talk);
-    }
-
-    #[test]
-    fn it_goes_to_the_mouse_on_the_other_screen() {
-        let mut all = two();
-        all[1].pointing = true;
-        let mut f = Facts { awake: true, saying: "This one went up a third".into(), ..Facts::default() };
-        assert_eq!(choose(&mut f, NEW, &all, Some((-1840.0, 700.0)), None, false), 1);
-        assert_eq!((f.desk.mouse, f.seat(NEW.0).style), (Some((1000.0, 500.0)), Style::Mouse));
-        assert_eq!(choose(&mut f, NEW, &all, Some((-1840.0, 700.0)), None, true), 0);
-        assert_eq!(f.desk.mouse, None);
     }
 
     #[test]
@@ -532,8 +482,8 @@ mod tests {
     fn a_window_between_two_screens_does_not_throw_it_from_one_to_the_other() {
         // 100% on the left, 150% on the right.
         let all = vec![
-            Ground { area: Area::new(0, 0, 1920, 1080), scale: 1.0, main: true, ..Ground::default() },
-            Ground { area: Area::new(1920, 0, 2880, 1620), scale: 1.5, ..Ground::default() },
+            Ground { area: Area::new(0, 0, 1920, 1080), scale: 1.0, main: true },
+            Ground { area: Area::new(1920, 0, 2880, 1620), scale: 1.5, main: false },
         ];
         let (_pump, mut kit, mut o) = real(&all);
         o.facts = working();
@@ -566,58 +516,21 @@ mod tests {
         let id = o.catch[1].id();
         o.event(id, Event::Move { x: 20.0, y: 10.0 });
         o.event(id, Event::Down { x: 20.0, y: 10.0, clicks: 1, shift: false });
-        assert!(o.bar.is_touched());
         let s = screen(&kit, &all[0]);
         o.remake(&kit, &s).unwrap();
-        assert!(!o.bar.is_touched(), "nobody will ever say that it left");
         run(&mut o, &mut kit, &all, None, &mut now, 60);
         assert_eq!((o.bar.style(), o.scale), (Style::Talk, 1.25));
     }
 
     #[test]
-    fn it_comes_to_where_the_mouse_is_when_it_begins_to_show() {
-        let mut all = two();
-        all[0].pointing = true;
-        all[0].marks = vec![Rect::new(300.0, 300.0, 60.0, 20.0)];
-        let (_pump, mut kit, mut o) = real(&all);
-        // The user is still speaking while the mark appears.
-        o.facts = Facts { awake: true, mic: true, saying: "This one went up a third".into(), heard: "which one".into(), ..Facts::default() };
-        let mut now = 0.0;
-        for n in 0..30 {
-            o.mouse(Point::new(800 + n * 5, 500), now, &all, false);
-            run(&mut o, &mut kit, &all, None, &mut now, 4);
-        }
-        o.facts.heard.clear();
-        o.mouse(Point::new(945, 500), now, &all, false);
-        run(&mut o, &mut kit, &all, None, &mut now, 30);
-        assert_eq!(o.bar.style(), Style::Mouse);
-        let (x, _) = o.facts.desk.mouse.unwrap();
-        assert!((x - 945.0 / 1.25).abs() < 10.0, "it went to where the mouse was before: {x}");
-    }
-
-    #[test]
     fn nothing_is_drawn_while_nothing_happens() {
-        let mut all = two();
-        all[0].pointing = true;
-        all[0].marks = vec![Rect::new(300.0, 300.0, 60.0, 20.0)];
+        let all = two();
         let (_pump, mut kit, mut o) = real(&all);
         let mut now = 0.0;
         run(&mut o, &mut kit, &all, None, &mut now, 240);
-        // Asleep, with a mouse that goes for a walk.
         for n in 0..50 {
-            o.mouse(Point::new(100 + n * 30, 400), now, &all, false);
             o.look_around(&all, None, false);
             assert!(!o.due.is_now(now + n as f64) && o.due.next(now).is_none());
-        }
-        // Showing something, once it has settled: a mouse that wanders near by changes nothing.
-        o.facts = Facts { awake: true, saying: "This one went up a third".into(), ..Facts::default() };
-        o.mouse(Point::new(600, 500), now, &all, false);
-        run(&mut o, &mut kit, &all, None, &mut now, 1800);
-        assert_eq!(o.bar.style(), Style::Mouse);
-        for n in 0..50 {
-            o.mouse(Point::new(600 + n * 2, 500), now + n as f64 * 0.06, &all, false);
-            o.look_around(&all, None, false);
-            assert!(!o.due.is_now(now), "{n}");
         }
     }
 }

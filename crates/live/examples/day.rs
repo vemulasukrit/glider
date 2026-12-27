@@ -37,7 +37,7 @@ fn play(main: Area) -> Play {
     on(3.2, work("Writing to Maya"));
     on(3.2, Box::new(move |l| {
         let field = Area::new(at(0.4, 0.5).x, at(0.4, 0.5).y, 420, 60);
-        l.show(Placed { show: Show::Circle { on: Target::Id(1), label: None }, area: Some(field) });
+        l.show(Placed { show: Show::Circle { on: Target::Id(1), label: None }, area: Some(field), key: 0 });
         l.fly(at(0.52, 0.53), true);
     }));
     on(3.5, Box::new(|l| l.saying("Friday at 4 it is.")));

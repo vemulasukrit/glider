@@ -243,6 +243,8 @@ pub struct Report {
     pub undo: Option<Undo>,
     /// The control it was about, as it was before.
     pub item: Option<glider_core::Item>,
+    /// The number of the note it put on the screen.
+    pub mark: u32,
     /// What a condition found, or everything that `each` goes through.
     pub found: Vec<Found>,
     /// The mind did not let it through, so it knows already.
@@ -494,7 +496,7 @@ impl Runner {
             }
             Line::Find { words } => Todo::Find(words.clone()),
             Line::Each { name, .. } => Todo::Each(name.clone()),
-            Line::Show { note } => Todo::Show(Placed { show: show(note, found), area: self.area_of(found).await }),
+            Line::Show { note } => Todo::Show(Placed { show: show(note, found), area: self.area_of(found).await, key: 0 }),
             Line::Draw { svg, at, with } => {
                 let is_placed = at.is_some();
                 let at = at.map_or_else(|| self.canvas(is_sheet(svg)), |part| to_desktop(view.picture.as_deref(), part).unwrap_or(Area::new(part.x, part.y, part.w, part.h)));
@@ -907,9 +909,12 @@ impl Runner {
             Todo::Window(name, op) => self.change(move |b| b.hands.window(&name, op)).await,
             Todo::Tool(tool, input) => self.tool(&tool, input, &stop).await,
             Todo::Agent(task) => self.ask_agent(task, &stop).await,
-            Todo::Show(placed) => {
+            Todo::Show(mut placed) => {
+                static NOTES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+                placed.key = NOTES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let mark = placed.key;
                 self.body.face.show(placed);
-                Report::seen(Seen::Confirmed, "")
+                Report { mark, ..Report::seen(Seen::Confirmed, "") }
             }
             Todo::Draw(mut drawing, is_placed) => {
                 if let Some(wish) = to_paint(&drawing.svg) {
@@ -1340,7 +1345,7 @@ impl Runner {
             // The learner looks for it. Show the place once more, then wait as long as it takes.
             if let Some(found) = found {
                 let area = self.area_of(Some(&found)).await;
-                self.body.face.show(Placed { show: Show::Circle { on: found.target, label: None }, area });
+                self.body.face.show(Placed { show: Show::Circle { on: found.target, label: None }, area, key: 0 });
             }
             waited = watch.wait(limit, stop).await;
         }

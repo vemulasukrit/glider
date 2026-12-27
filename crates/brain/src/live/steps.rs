@@ -173,20 +173,27 @@ impl Live {
         if matches!(line, Line::Skip) { self.unshown = None } else { self.show_late() }
         match line {
             Line::Say { text } => {
+                self.answers();
+                let mut whole = text.clone();
                 if let Some(task) = &mut self.task {
-                    task.told.clone_from(&text);
+                    // An answer in several lines is one answer. A remark about the work before it is not part of it.
+                    if std::mem::replace(&mut task.goes_on, true) && !task.told.is_empty() {
+                        whole = format!("{}\n\n{text}", task.told);
+                    }
+                    task.told.clone_from(&whole);
                 }
                 // A reminder is always said aloud: nobody may be looking.
                 if matches!(from, From::Rule { .. }) {
-                    self.body().face.saying(&text);
                     self.body().talk.say(&text);
-                } else {
-                    self.speak(&text);
+                } else if self.by_voice {
+                    self.body().talk.say(&text);
                 }
+                self.body().face.saying(&whole);
                 self.talked();
                 self.ran("say", "ok");
             }
             Line::Ask { text, choices } => {
+                self.answers();
                 let (face, talk, q) = (self.runner.body.face.clone(), self.runner.body.talk.clone(), Question { text: text.clone(), choices: choices.clone() });
                 if self.by_voice {
                     talk.say(&if choices.is_empty() { text } else { format!("{text} {}?", choices.join(", or ")) });
@@ -610,6 +617,12 @@ impl Live {
             // Only an agent can come here, while the task itself waits for something.
             return self.over(ready.name, ready.app, ready.reach, Report::seen(Seen::Failed, "Glider waits for something else already, look again later"));
         }
+        let is_shown = |l: &Line| matches!(l, Line::Draw { .. }) || matches!(l, Line::Show { note } if !matches!(note, crate::lines::Note::Style { .. } | crate::lines::Note::Clear));
+        if self.step.as_ref().is_some_and(|s| is_shown(&s.job.line)) {
+            self.answers();
+        } else if let Some(task) = &mut self.task {
+            task.goes_on = false;
+        }
         let Some(step) = &mut self.step else { return };
         self.runner.body.face.status(Status::Working { label: label(&step.job.line, &ready.name) });
         let (runner, id, stop) = (self.runner.clone(), step.id, step.stop.clone());
@@ -800,6 +813,8 @@ impl Live {
             }
         }
         match &line {
+            // The learner did it. What pointed there has done its work.
+            Line::Until { cond: Cond::User(_), .. } if report.is_good() => self.unmark(),
             Line::Draw { at, .. } if report.is_good() => {
                 self.drawn = true;
                 self.keep_drawing(*at);
@@ -811,7 +826,7 @@ impl Live {
                     Note::Clear => self.marks.clear(),
                     Note::Style { .. } => {}
                     _ if report.is_good() => {
-                        let mark = super::marks::Mark::new(&self.scene, report.item.as_ref(), matches!(note, Note::Step { .. }), self.now());
+                        let mark = super::marks::Mark::new(report.mark, &self.scene, report.item.as_ref(), matches!(note, Note::Step { .. }), self.now());
                         self.marks.push(mark);
                     }
                     _ => {}

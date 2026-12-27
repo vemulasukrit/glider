@@ -46,7 +46,8 @@ impl Sheet {
     /// `n` counts the screens.
     pub fn new(screen: Screen, n: usize) -> Sheet {
         let (w, h) = (screen.area.w as f32 / screen.scale, screen.area.h as f32 / screen.scale);
-        let stage = Stage::new(w, h).numbered_from(n as u32 * 1_000_000);
+        let work = crate::kit::to_units(screen.work, (screen.area.x, screen.area.y), screen.scale);
+        let stage = Stage::new(w, h).numbered_from(n as u32 * 1_000_000).works_in(work);
         Sheet { canvas: Canvas::new(screen.scale), screen, stage, due: Due::default(), panes: None, empty_since: None }
     }
 

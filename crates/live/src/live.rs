@@ -21,8 +21,9 @@ use crate::book::Book;
 use crate::desk::Sheet;
 use crate::film::Film;
 use crate::escape::Escape;
+use crate::follow::{Follow, Found};
 use crate::face::{Link, News};
-use crate::kit::{Kit, sooner, to_units};
+use crate::kit::{Kit, sooner, to_desktop, to_units};
 use crate::orb::{Ground, OrbView};
 use crate::prefs::{MODES, Prefs, Then};
 use crate::seek::{Real, Seek};
@@ -61,6 +62,8 @@ pub struct Watch<'a> {
     pub window: Option<(&'a glider_ui::Canvas, Area)>,
     pub facts: &'a Facts,
     pub seconds: f64,
+    /// Notes that point at something: where that is, and whether they are hidden.
+    pub notes: Vec<(u32, Area, bool)>,
 }
 
 /// While this file is in Glider's folder the user wants it off the screen, in every session.
@@ -93,6 +96,35 @@ fn asks(a: &glider_core::Approval) -> String {
     if detail.is_empty() { format!("{}\n{end}", a.title) } else { format!("{}\n{detail}\n{end}", a.title) }
 }
 
+/// A question on a card of its own, with what could be answered.
+fn asked(q: &glider_core::Question) -> String {
+    let choices: String = q.choices.iter().map(|c| format!("\n- {c}")).collect();
+    format!("{}{choices}", q.text)
+}
+
+/// The window the user is looking at, unless it is one of ours or the bare desktop.
+fn front() -> Option<Area> {
+    use crate::seek::{Ask, Real};
+    let id = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize;
+    Real.about(id).map(|f| f.area).filter(|a| a.w > 60 && a.h > 60)
+}
+
+fn mouse_at() -> Option<Point> {
+    let mut p = windows::Win32::Foundation::POINT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }.ok()?;
+    Some(Point::new(p.x, p.y))
+}
+
+/// Words on the screen that go by themselves: an answer, or how it ended.
+struct Card {
+    id: u32,
+    until: f64,
+}
+/// An answer stays at least this long, and three times as long as it takes to read.
+const ANSWER: f64 = 20.0;
+/// "Sent to Maya" needs no more than a glance.
+const GLANCE: f64 = 5.0;
+
 /// Seconds that somebody needs to read this, unhurried.
 fn reading(text: &str) -> f64 {
     2.5 + text.chars().count() as f64 / 14.0
@@ -123,15 +155,24 @@ struct Live {
     stale: bool,
     filled: f64,
     question: Option<oneshot::Sender<String>>,
-    /// The marks of the question that is drawn on the screen right now.
-    asked: Vec<u32>,
+    /// The question that is on the screen right now.
+    asked: Option<u32>,
+    card: Option<Card>,
+    /// What was said since the last thing the user wanted, and whether anything was shown.
+    said: String,
+    showed: bool,
+    /// Which note on the screen belongs to which note of the brain.
+    keys: Vec<(u32, u32)>,
+    /// Keeps notes on their things.
+    follow: Follow,
+    /// Screens that have words on them.
+    floors: Vec<(Area, f32)>,
     /// When the orb may fall asleep.
     rest: Option<f64>,
     /// The window it works in.
     seek: Seek,
-    /// When the user's words go, and until when Glider's own words are being read.
+    /// When the user's words go.
     heard_until: Option<f64>,
-    read_until: Option<f64>,
     called: f64,
     raised: f64,
     quit: bool,
@@ -262,10 +303,12 @@ impl Live {
         commands.splice(1..1, o.commands);
         let waker = pump.waker();
         let quit = link.clone();
+        let look_again = pump.waker();
+        let follow = Follow::new(kit.eyes.clone(), Real, move || look_again.wake());
         let mut l = Live {
             escape: Escape::new(move || quit.tell(News::Escape)),
             kit, link, news, engine, prefs, rows: Vec::new(), commands, book: Book::open(), mic: orb.facts.mic, orb, sheets, win, facts, shelf: Shelf::default(), stale: true, filled: 0.0,
-            question: None, asked: Vec::new(), rest: None, seek: Seek::new(Real, move || waker.wake()), heard_until: None, read_until: None, called: -9.0, raised: 0.0, quit: false, watch: o.watch, now: o.now, told: "", trouble: None, web: Page::default(), film: Film::open(o.hidden),
+            question: None, asked: None, card: None, said: String::new(), showed: false, keys: Vec::new(), follow, floors: Vec::new(), rest: None, seek: Seek::new(Real, move || waker.wake()), heard_until: None, called: -9.0, raised: 0.0, quit: false, watch: o.watch, now: o.now, told: "", trouble: None, web: Page::default(), film: Film::open(o.hidden),
         };
         l.still();
         if o.window {
@@ -284,7 +327,7 @@ impl Live {
     // -------------------------------------------------------------- the turn
 
     fn next(&self) -> Option<Duration> {
-        self.escape.watch(!self.kit.hidden && (self.orb.facts.awake || self.book.is_busy()));
+        self.escape.watch(!self.kit.hidden && (self.orb.facts.awake || self.book.is_busy() || self.sheets.iter().any(|s| s.stage.has_notes())));
         if self.kit.pretend.is_some() {
             return Some(Duration::ZERO);
         }
@@ -293,7 +336,7 @@ impl Live {
         for s in &self.sheets {
             next = sooner(next, s.due.next(now));
             // The mouse is only watched while something is there that it could point at.
-            if !s.stage.is_empty() || s.stage.is_pointing() {
+            if !s.stage.is_empty() {
                 next = sooner(next, Some(Duration::from_millis(60)));
             } else if s.wants_tidying() {
                 next = sooner(next, Some(Duration::from_secs(5)));
@@ -309,7 +352,7 @@ impl Live {
         if let Some(film) = &self.film {
             next = sooner(next, Some(Duration::from_secs_f64(film.wait(now).max(0.01))));
         }
-        for t in [self.rest, self.heard_until, self.read_until].into_iter().flatten() {
+        for t in [self.rest, self.heard_until, self.card.as_ref().map(|c| c.until)].into_iter().flatten() {
             next = sooner(next, Some(Duration::from_secs_f64((t - now).max(0.001))));
         }
         next
@@ -334,9 +377,10 @@ impl Live {
         let now = self.kit.now();
         self.words_go(now);
         if self.rest.is_some_and(|t| now >= t) {
-            self.sleep_unless_read(now);
+            self.sleep();
         }
-        self.watch_mouse(now);
+        self.watch_mouse();
+        self.keep_notes(now);
         if let Err(e) = self.draw(now) {
             if !self.kit.gpu.is_lost() {
                 return Err(e);
@@ -358,6 +402,10 @@ impl Live {
                 window: self.win.shown.then(|| (self.win.canvas(), self.win.area())),
                 facts: &self.facts,
                 seconds: now,
+                notes: self.sheets.iter().flat_map(|s| {
+                    let (a, k) = (s.screen.area, s.screen.scale);
+                    s.stage.tied().map(move |(id, r)| (id, to_desktop(r, (a.x, a.y), k), s.stage.is_hidden(id)))
+                }).collect(),
             };
             self.quit |= !watch(&w, &mut self.kit.gpu);
         }
@@ -367,29 +415,142 @@ impl Live {
     /// Words that were only there for a moment.
     fn words_go(&mut self, now: f64) {
         if self.heard_until.take_if(|t| now >= *t).is_some() {
-            self.orb.facts.heard.clear();
-            self.orb.due.dirty = true;
+            self.caption("");
         }
-        // A caption in the middle of the work makes room for the steps again.
-        if self.read_until.take_if(|t| now >= *t).is_some() && self.book.is_busy() && !self.orb.facts.say.is_empty() {
-            self.orb.facts.say.clear();
-            self.orb.due.dirty = true;
+        // Nobody takes words away from under the mouse of somebody who reads them.
+        let is_read = self.card.as_ref().is_some_and(|c| self.sheets.iter().any(|s| s.stage.is_near(c.id)));
+        if let Some(c) = &mut self.card {
+            if is_read {
+                c.until = c.until.max(now + 4.0);
+            }
+            if now >= c.until {
+                self.take_card();
+            }
         }
     }
 
-    /// Nobody takes words away while they are being read.
-    fn sleep_unless_read(&mut self, now: f64) {
-        let read = self.orb.facts.reads();
-        let touched = self.orb.bar.is_touched().then_some(now + 2.0);
-        match self.read_until.or(touched).filter(|_| read) {
-            Some(later) => self.rest = Some(later),
-            None => self.sleep(),
+    // ------------------------------------------------ words on the screen
+
+    /// The user's own words, under the orb. Nothing = away with them.
+    fn caption(&mut self, words: &str) {
+        self.orb.facts.hears = !words.is_empty();
+        self.orb.due.dirty = true;
+        let home = self.home_sheet().screen.area;
+        for s in &mut self.sheets {
+            s.stage.caption(if s.screen.area == home { words } else { "" });
+            s.due.dirty = true;
         }
+        if words.is_empty() {
+            self.heard_until = None;
+        }
+    }
+
+    /// The screen here. Its next words wait for a look at what lies there, if nobody has looked yet.
+    fn sheet_with_ground(&mut self, at: Point) -> &mut Sheet {
+        let area = self.sheet_at(at).screen.area;
+        let is_known = self.kit.hidden || self.kit.recorded || self.floors.iter().any(|f| f.0 == area);
+        let s = self.sheet_at(at);
+        if !is_known {
+            s.stage.expects_ground();
+        }
+        s
+    }
+
+    /// The screen the user is looking at, ready for words: it knows the mouse, and it waits for a look at what lies
+    /// there if nobody has looked yet.
+    fn sheet_for_words(&mut self) -> &mut Sheet {
+        let at = front().filter(|_| !self.kit.hidden).map_or(self.orb.screen(), |a| a).center();
+        let sees = !self.kit.hidden;
+        let s = self.sheet_with_ground(at);
+        if let Some(p) = mouse_at().filter(|p| sees && s.screen.area.contains(*p)) {
+            s.stage.looks_at(((p.x - s.screen.area.x) as f32 / s.screen.scale, (p.y - s.screen.area.y) as f32 / s.screen.scale));
+        }
+        s.due.dirty = true;
+        s
+    }
+
+    /// Writes an answer on the screen. It takes the place of the last one.
+    fn write(&mut self, words: &str, seconds: f64) {
+        let s = self.sheet_for_words();
+        let id = s.stage.answer(words);
+        let on = s.screen.area;
+        for s in self.sheets.iter_mut().filter(|s| s.screen.area != on) {
+            s.stage.take_answer();
+            s.due.dirty = true;
+        }
+        self.card = Some(Card { id, until: self.kit.now() + seconds });
+    }
+    fn take_card(&mut self) {
+        self.card = None;
+        for s in &mut self.sheets {
+            s.stage.take_answer();
+            s.due.dirty = true;
+        }
+    }
+
+    /// Notes stay with their things, and words stay where there is room.
+    fn keep_notes(&mut self, now: f64) {
+        if self.kit.hidden {
+            return;
+        }
+        while let Some(n) = self.follow.news() {
+            match n {
+                Found::At(id, to) => self.note_at(id, to),
+                Found::Hidden(id) => self.with_note(id, |s| s.stage.hide(id, true)),
+                Found::Closed(id) => self.with_note(id, |s| s.stage.remove(id)),
+                Found::Ground(area, g) => {
+                    if let Some(s) = self.sheets.iter_mut().find(|s| s.screen.area == area) {
+                        s.stage.ground(g);
+                        s.due.dirty = true;
+                    }
+                }
+            }
+        }
+        let mut all = Vec::new();
+        for s in &self.sheets {
+            let corner = (s.screen.area.x, s.screen.area.y);
+            all.extend(s.stage.tied().map(|(id, r)| (id, to_desktop(r, corner, s.screen.scale))));
+        }
+        self.follow.these(&all);
+        self.keys.retain(|(_, id)| self.sheets.iter().any(|s| s.stage.has(*id)));
+        if let Some(c) = &self.card
+            && !self.sheets.iter().any(|s| s.stage.has(c.id))
+        {
+            self.card = None; // The user pressed its X.
+        }
+        // While Glider is in recordings it would see its own words there.
+        self.floors = self.sheets.iter().filter(|s| s.stage.has_notes() && !self.kit.recorded).map(|s| (s.screen.area, s.screen.scale)).collect();
+        self.follow.floors(self.floors.clone(), false);
+        let _ = now;
+    }
+
+    fn with_note(&mut self, id: u32, change: impl FnOnce(&mut Sheet)) {
+        if let Some(s) = self.sheets.iter_mut().find(|s| s.stage.has(id)) {
+            change(s);
+            s.due.dirty = true;
+        }
+    }
+
+    /// The thing is here now, perhaps on another screen than before.
+    fn note_at(&mut self, id: u32, to: Area) {
+        let c = to.center();
+        let Some(old) = self.sheets.iter().position(|s| s.stage.has(id)) else { return };
+        let new = self.sheets.iter().position(|s| s.screen.area.contains(c)).unwrap_or(old);
+        let units = |s: &Sheet| to_units(to, (s.screen.area.x, s.screen.area.y), s.screen.scale);
+        if new == old {
+            let r = units(&self.sheets[old]);
+            self.sheets[old].stage.moved(id, r);
+        } else if let Some(m) = self.sheets[old].stage.take(id) {
+            let r = units(&self.sheets[new]);
+            self.sheets[new].stage.put(m, r);
+        }
+        self.sheets[new].stage.hide(id, false);
+        (self.sheets[old].due.dirty, self.sheets[new].due.dirty) = (true, true);
     }
 
     /// All screens, as the petals see them.
     fn grounds(&self) -> Vec<Ground> {
-        self.sheets.iter().map(|s| Ground { pointing: s.stage.is_pointing(), marks: s.stage.marked(), ..Ground::of(&s.screen) }).collect()
+        self.sheets.iter().map(|s| Ground::of(&s.screen)).collect()
     }
 
     /// Tells the petals what is around them, so that they know where they belong.
@@ -402,15 +563,12 @@ impl Live {
         self.orb.look_around(&all, window.as_ref(), self.prefs.own.at_top);
     }
 
-    fn watch_mouse(&mut self, now: f64) {
-        if self.kit.hidden || self.sheets.iter().all(|s| s.stage.is_empty() && !s.stage.is_pointing()) {
+    fn watch_mouse(&mut self) {
+        if self.kit.hidden || self.sheets.iter().all(|s| s.stage.is_empty()) {
             return;
         }
-        let mut p = windows::Win32::Foundation::POINT::default();
-        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }.is_ok() {
+        if let Some(p) = mouse_at() {
             self.sheets.iter_mut().for_each(|s| s.mouse(p.x, p.y));
-            let all = self.grounds();
-            self.orb.mouse(Point::new(p.x, p.y), now, &all, self.prefs.own.at_top);
         }
     }
 
@@ -602,11 +760,8 @@ impl Live {
 
     /// The question on the screen was answered. Only its own ring and words go.
     fn unask(&mut self) {
-        for id in std::mem::take(&mut self.asked) {
-            for s in &mut self.sheets {
-                s.stage.remove(id);
-                s.due.dirty = true;
-            }
+        if let Some(id) = self.asked.take() {
+            self.with_note(id, |s| s.stage.remove(id));
         }
     }
 
@@ -631,9 +786,8 @@ impl Live {
                     self.book.aside(&words, true, now);
                     self.touch();
                 }
+                self.caption(&words);
                 self.heard_until = Some(now + if finished { SAID } else { HALF_SAID });
-                self.orb.facts.heard = words;
-                self.orb.due.dirty = true;
                 // Not everything that is said in a room is meant for Glider.
                 if !busy {
                     self.rest = Some(now + QUIET);
@@ -641,17 +795,19 @@ impl Live {
             }
             News::Saying(words) => {
                 self.book.saying(&words);
-                // It is never read out. It stands in the window, or under the orb.
-                let read = self.win.is_away() || self.book.is_aside();
-                self.read_until = (read && !words.is_empty()).then(|| now + reading(&words));
-                self.orb.facts.say = if read { words.clone() } else { String::new() };
-                self.orb.facts.saying = words;
+                // It is never read out. It stands in the window, or on the screen: never in the pill.
+                if !words.trim().is_empty() && (self.win.is_away() || self.book.is_aside()) {
+                    self.write(&words, ANSWER + 3.0 * reading(&words));
+                    self.said = words;
+                } else if words.is_empty() {
+                    self.take_card();
+                }
                 self.touch();
             }
             News::Show(p) => {
                 let s = match p.area {
-                    Some(a) => self.sheet_at(a.center()),
-                    None => self.home_sheet(),
+                    Some(a) => self.sheet_with_ground(a.center()),
+                    None => self.sheet_for_words(),
                 };
                 let area = p.area.map(|a| to_units(a, (s.screen.area.x, s.screen.area.y), s.screen.scale));
                 if p.show == Show::Clear {
@@ -659,14 +815,37 @@ impl Live {
                 } else if p.show == Show::Unmark {
                     self.sheets.iter_mut().for_each(|s| s.stage.unmark());
                 } else {
-                    s.stage.show(&p.show, area);
+                    let id = s.stage.show(&p.show, area);
+                    s.due.dirty = true;
+                    if let Some(id) = id.filter(|_| p.key != 0) {
+                        self.keys.push((p.key, id));
+                    }
+                    self.showed = true;
                 }
                 self.sheets.iter_mut().for_each(|s| s.due.dirty = true);
+            }
+            News::Whereabouts(key, what) => {
+                let all: Vec<u32> = self.keys.iter().filter(|k| k.0 == key).map(|k| k.1).collect();
+                for id in all {
+                    match what {
+                        Whereabouts::Gone => self.with_note(id, |s| s.stage.remove(id)),
+                        Whereabouts::At(a) if self.kit.hidden => self.note_at(id, a),
+                        Whereabouts::Away if self.kit.hidden => self.with_note(id, |s| s.stage.hide(id, true)),
+                        _ => self.follow.told(id, what),
+                    }
+                }
+            }
+            News::Controls(all) => {
+                for s in &mut self.sheets {
+                    let a = s.screen.area;
+                    let here = all.iter().filter(|c| a.contains(c.center())).map(|c| to_units(*c, (a.x, a.y), s.screen.scale)).collect();
+                    s.stage.controls(here);
+                    s.due.dirty |= s.stage.has_notes();
+                }
             }
             News::Spend(s) => {
                 // Within a plan there is no price to show.
                 let paid = s.task > 0.0;
-                self.orb.facts.meter = if paid { format!("${:.3}", s.task) } else { String::new() };
                 self.facts.spend = if paid { format!("${:.3} for this, ${:.2} today", s.task, s.today) } else { "Included in your plan".into() };
                 self.touch();
             }
@@ -698,7 +877,9 @@ impl Live {
             News::Ask(q, say) => {
                 self.wake_up();
                 self.facts.ask = Some(Ask { what: q.text.clone(), detail: String::new(), options: q.choices.iter().map(|c| (c.clone(), String::new())).collect() });
-                self.orb.facts.question = Some(q);
+                self.unask();
+                self.asked = Some(self.sheet_for_words().stage.ask(&asked(&q), None));
+                self.orb.facts.asks = true;
                 self.question = Some(say);
                 self.book.needs_you(true);
                 self.touch();
@@ -708,21 +889,23 @@ impl Live {
                 self.facts.ask = Some(Ask { what: a.title.clone(), detail: a.detail.clone(), options: Vec::new() });
                 self.unask();
                 // Beside the very thing that it is about. There the user sees what is meant without reading much.
-                if let Some(area) = a.area.filter(|a| a.w > 0 && a.h > 0) {
-                    let s = self.sheet_at(area.center());
-                    let r = to_units(area, (s.screen.area.x, s.screen.area.y), s.screen.scale);
-                    let ids = s.stage.ask(&asks(&a), r);
-                    s.due.dirty = true;
-                    self.asked = ids;
-                }
-                self.orb.facts.approval = Some(a);
+                self.asked = Some(match a.area.filter(|a| a.w > 0 && a.h > 0) {
+                    Some(area) => {
+                        let s = self.sheet_with_ground(area.center());
+                        let r = to_units(area, (s.screen.area.x, s.screen.area.y), s.screen.scale);
+                        s.due.dirty = true;
+                        s.stage.ask(&asks(&a), Some(r))
+                    }
+                    None => self.sheet_for_words().stage.ask(&asks(&a), None),
+                });
+                self.orb.facts.asks = true;
                 self.book.needs_you(true);
                 self.touch();
             }
             News::Answered => {
                 (self.facts.ask, self.question) = (None, None);
                 self.unask();
-                (self.orb.facts.question, self.orb.facts.approval) = (None, None);
+                self.orb.facts.asks = false;
                 self.book.needs_you(false);
                 self.touch();
             }
@@ -779,8 +962,12 @@ impl Live {
                     s.stage.clear();
                     s.due.dirty = true;
                 });
-                self.engine.send(Command::Say("go to sleep".into()));
-                self.rest = Some(now + 0.4);
+                self.card = None;
+                // With only an answer left on the screen, that is all that was meant.
+                if self.orb.facts.awake {
+                    self.engine.send(Command::Say("go to sleep".into()));
+                    self.rest = Some(now + 0.4);
+                }
             }
             News::Dozing(is_it) => {
                 // Clear glass: the same as with the microphone off, because it hears only its name.
@@ -798,7 +985,6 @@ impl Live {
             }
             News::Result { text, ok } => {
                 self.book.result(&text, ok, now);
-                self.orb.facts.went(ok);
                 self.touch();
             }
             News::Because { note, from } => {
@@ -858,6 +1044,9 @@ impl Live {
     }
 
     fn status(&mut self, s: Status, now: f64) {
+        if matches!(s, Status::Thinking) && !self.book.is_busy() {
+            (self.said, self.showed) = (String::new(), false);
+        }
         self.book.status(&s, now);
         self.rest = None;
         match &s {
@@ -873,12 +1062,22 @@ impl Live {
             Status::Listening => self.rest = Some(now + QUIET),
             Status::Idle => self.rest = Some(now + 1.5),
         }
-        if let Status::Done { text, .. } = &s
-            && text.chars().count() > 40
-        {
-            self.read_until = Some(self.read_until.unwrap_or(now).max(now + reading(text)));
+        let alone = self.win.is_away() || self.book.is_aside();
+        match &s {
+            // How it ended is only worth words if there were none yet.
+            Status::Done { text, .. } if alone && self.said.is_empty() && !self.showed && !matches!(text.trim(), "" | "Done" | "Done.") => {
+                self.write(text, GLANCE + reading(text));
+            }
+            Status::Trouble { what, fix } if alone => {
+                let said = std::mem::take(&mut self.said);
+                let what = if said.contains(what.trim()) { "" } else { what.trim() };
+                let all: Vec<&str> = [said.trim(), what, fix.trim()].into_iter().filter(|t| !t.is_empty()).collect();
+                let all = all.join("\n\n");
+                self.write(&all, ANSWER + 3.0 * reading(&all));
+            }
+            _ => {}
         }
-        self.orb.facts.tell(s);
+        self.orb.facts.status = s;
         self.touch();
     }
 
@@ -927,21 +1126,18 @@ impl Live {
             self.orb.due.dirty = true;
         }
         if matches!(self.orb.facts.status, Status::Done { .. } | Status::Trouble { .. } | Status::Idle) {
-            self.orb.facts.tell(Status::Listening);
-            self.orb.facts.say.clear();
+            self.orb.facts.status = Status::Listening;
         }
     }
 
     fn sleep(&mut self) {
         self.rest = None;
-        if self.orb.facts.typing || self.question.is_some() || self.orb.facts.approval.is_some() || self.book.is_busy() {
+        if self.orb.facts.typing || self.orb.facts.asks || self.book.is_busy() {
             return;
         }
         self.orb.facts.awake = false;
-        self.orb.facts.tell(Status::Idle);
-        self.orb.facts.say.clear();
-        self.orb.facts.saying.clear();
-        (self.heard_until, self.read_until) = (None, None);
+        self.orb.facts.status = Status::Idle;
+        self.caption("");
         self.sheets.iter_mut().for_each(|s| {
             s.stage.home();
             s.due.dirty = true;
@@ -1082,8 +1278,7 @@ impl Live {
             s.stage.home();
             s.due.dirty = true;
         });
-        self.orb.facts.tell(Status::Idle);
-        self.orb.facts.say.clear();
+        self.orb.facts.status = Status::Idle;
         self.rest = Some(self.kit.now() + 1.0);
         self.touch();
     }
@@ -1176,7 +1371,7 @@ impl Live {
         match text.split_whitespace().next().unwrap_or("") {
             "/new" => self.pressed(Tap::New),
             "/stop" => self.stop(),
-            "/clear" => self.learn(News::Show(Placed { show: Show::Clear, area: None })),
+            "/clear" => self.learn(News::Show(Placed { show: Show::Clear, area: None, key: 0 })),
             "/usage" => self.facts.pane = glider_screens::window::Pane::Overview,
             "/memory" => self.facts.place = Place::Memory,
             "/tools" => self.facts.place = Place::Tools,
@@ -1249,12 +1444,7 @@ impl Live {
                 self.listen(self.prefs.all.mic == Mic::Open);
                 self.sleep();
             }
-            bar::Tap::Choice(n) => self.answer(n),
-            bar::Tap::CarryOn => self.engine.send(Command::Resume),
-            bar::Tap::Fix | bar::Tap::Window => {
-                if t == bar::Tap::Fix {
-                    self.facts.place = Place::Settings;
-                }
+            bar::Tap::Window => {
                 self.stale = true;
                 self.win.open(&self.kit);
             }
@@ -1265,15 +1455,12 @@ impl Live {
                     self.say(&text);
                 }
             }
-            bar::Tap::Copy => {
-                clip::put(&self.orb.facts.answer);
-            }
         }
         self.touch();
     }
 
     fn answer(&mut self, n: usize) {
-        let choice = self.orb.facts.question.as_ref().and_then(|q| q.choices.get(n)).cloned();
+        let choice = self.facts.ask.as_ref().and_then(|a| a.options.get(n)).map(|o| o.0.clone());
         if let (Some(c), Some(q)) = (choice, self.question.take()) {
             let _ = q.send(c);
         }

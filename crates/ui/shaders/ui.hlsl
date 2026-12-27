@@ -268,6 +268,26 @@ float4 inkOf(float4 c)
     return float4(lerp(dark, pale, c.r < -1.5 ? 1 - night : night), c.a);
 }
 
+// A plain sheet: no rim, no shine. It is light on a light page and dark on a dark one, with a breath of the colours
+// around it, and one fine line that sets it off.
+float4 sheet(float d, float cover, Inst i, float4 under)
+{
+    float night = nightOf(points[i.pts.x + 6]);
+    float3 col = lerp(float3(0.988, 0.986, 0.982), float3(0.104, 0.106, 0.114), night);
+    if (backSize.x > 1)
+    {
+        float4 a = points[i.pts.x + 6];
+        float3 around = desk(origin + a.xy + a.zw * 0.5, 6.5);
+        float grey = dot(around, LUMA);
+        col += (around - grey) * lerp(0.05, 0.09, night);
+    }
+    col = lerp(col, i.fill0.rgb, i.fill0.a);
+    float is_dark = 1 - smoothstep(0.35, 0.65, dot(col, LUMA));
+    float hair = saturate(1 - abs(d + 0.5 * max(scale, 1)) / max(scale, 1));
+    col = lerp(col, is_dark.xxx, hair * lerp(0.13, 0.15, is_dark));
+    return float4(saturate(col), 1) * cover + under * (1 - cover);
+}
+
 float4 glass(float2 p, Inst i)
 {
     // extra: x rim width px, y bend px, z blur px of the middle, w shadow strength
@@ -282,6 +302,7 @@ float4 glass(float2 p, Inst i)
 
     float cover = saturate(0.5 - d);
     if (cover <= 0) return under;
+    if (i.extra.x <= 0) return sheet(d, cover, i, under);
 
     float e = 1.0;
     float2 g = float2(glassBody(p + float2(e, 0), i).d - glassBody(p - float2(e, 0), i).d,
