@@ -9,7 +9,7 @@ use glider_hands::DeskHands;
 
 use crate::browser::Browser;
 use crate::checks::{Check, checks};
-use crate::game::{page_live_claude_on_a_page_that_nobody_knows, page_loop_on_a_page_that_nobody_knows, page_loop_plays_by_rules_that_only_the_model_knows};
+use crate::game::{page_live_claude_on_a_page_that_nobody_knows, page_live_video_tasks, page_loop_on_a_page_that_nobody_knows, page_loop_plays_by_rules_that_only_the_model_knows, page_loop_steers_an_arm_by_what_it_sees};
 use crate::steps::page_steps_are_quick_and_certain;
 use crate::kit::*;
 use crate::stage::Place;
@@ -33,8 +33,10 @@ pub fn list() -> Vec<Check> {
         page_mails_are_ticked_by_their_rows,
         page_hears_every_step_at_once,
         page_live_claude_on_a_page_that_nobody_knows,
+        page_live_video_tasks,
         page_loop_on_a_page_that_nobody_knows,
         page_loop_plays_by_rules_that_only_the_model_knows,
+        page_loop_steers_an_arm_by_what_it_sees,
         page_steps_are_quick_and_certain,
     ])
 }

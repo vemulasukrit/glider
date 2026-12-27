@@ -284,10 +284,16 @@ fn colours(eyes: &dyn glider_core::Eyes, area: Area, cols: usize, rows: usize) -
 
 /// The colour that most of a part has: letters and lines on it do not count.
 fn usual(dot: &dyn Fn(usize, usize) -> [u8; 3], (c, cols, w): (usize, usize, usize), (r, rows, h): (usize, usize, usize)) -> String {
-    const EACH: usize = 7;
-    let spot = |n: usize, of: usize, size: usize, k: usize| ((n as f32 + 0.15 + 0.7 * k as f32 / (EACH - 1) as f32) * size as f32 / of as f32) as usize;
-    let dots: Vec<[u8; 3]> = (0..EACH * EACH).map(|k| dot(spot(c, cols, w, k % EACH), spot(r, rows, h, k / EACH))).collect();
+    // A part of four dots across needs no more than four looks across.
+    let each = |of: usize, size: usize| (size / of.max(1)).clamp(3, 7);
+    let (across, down) = (each(cols, w), each(rows, h));
+    let spot = |n: usize, of: usize, size: usize, k: usize, each: usize| ((n as f32 + 0.15 + 0.7 * k as f32 / (each - 1) as f32) * size as f32 / of as f32) as usize;
+    let dots: Vec<[u8; 3]> = (0..across * down).map(|k| dot(spot(c, cols, w, k % across, across), spot(r, rows, h, k / across, down))).collect();
     let alike = |a: &[u8; 3], b: &[u8; 3]| a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) < 10);
+    // Most parts have one colour only.
+    if dots.iter().all(|d| *d == dots[0]) {
+        return format!("{:02x}{:02x}{:02x}", dots[0][0], dots[0][1], dots[0][2]);
+    }
     let best = dots.iter().max_by_key(|a| dots.iter().filter(|b| alike(a, b)).count()).copied().unwrap_or_default();
     format!("{:02x}{:02x}{:02x}", best[0], best[1], best[2])
 }

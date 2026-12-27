@@ -179,6 +179,29 @@ pub fn page_live_claude_on_a_page_that_nobody_knows() {
     println!("  the page says: Right: {}", page.items.iter().find_map(|i| i.name.strip_prefix("Right: ")).expect("the page counts"));
 }
 
+/// Tasks of the kind people show in films about such helpers, with the user's own Claude. `LIVE=1` and `TASK=quiz`.
+pub fn page_live_video_tasks() {
+    const TASKS: [(&str, &str, &str); 8] = [
+        ("quiz", "press start, then look up the rarest answer to that question in the answer list, go back, type it in and submit it. you only have 25 seconds", "right"),
+        ("type", "type this text into the box as fast as you can", " 0 wrong"),
+        ("beat", "turn the clap up a bit, then add one more clap right before the last one, and take the very first clap out", "Clap 7,14,15 at"),
+        ("edit", "let's put the exposure at one || no, I don't like that, go back || raise Steve's audio by two, then export it and title it I love me", "Exposure 0; Steve audio dB -2; Music audio dB -9; exported \"I love me\""),
+        ("feed", "keep scrolling until there's one with a boat, then like that one", "liked 8"),
+        ("cards", "put the knight on the bridge on the left, then heal my weak tower", "Knight at row"),
+        ("claw", "pick up the green can with the arm and put it into the grey tray", "can in the tray"),
+        ("watch", "pause the film the moment the red light turns green", "ms after green"),
+    ];
+    if std::env::var_os("LIVE").is_none() {
+        return println!("  only with LIVE=1");
+    }
+    let task = std::env::var("TASK").expect("TASK says which");
+    let (name, words, want) = *TASKS.iter().find(|t| t.0 == task).expect("a task");
+    let (page, _) = on_a_page(&format!("video.html?{name}"), "Glider video desk", "State: ", None, Mode::Live(words), 100);
+    let state = page.items.iter().find_map(|i| i.name.strip_prefix("State: ")).expect("the page tells").to_string();
+    println!("  the page says: {state}");
+    assert!(state.contains(want), "wanted: {want}");
+}
+
 enum Mode<'a> {
     /// The pretend model writes this program.
     Program(&'a str),
@@ -193,7 +216,8 @@ fn with_a_loop(file: &str, title: &str, ready: &str, before: Option<&str>, progr
 
 /// The whole brain with a pretend model that writes this loop, on one page in a hidden browser.
 fn on_a_page(file: &str, title: &str, ready: &str, before: Option<&str>, mode: Mode, longest: u64) -> (Scene, String) {
-    let browser = Browser::open(file, "");
+    let (file, query) = file.split_once('?').map_or((file, String::new()), |(f, q)| (f, format!("?{q}")));
+    let browser = Browser::open(file, &query);
     assert!(browser.is_some(), "Edge is not installed");
     let hands = Arc::new(start_hands(&[]));
     let look = || hands.read(&Read { window: Some(title.into()), ..Read::default() }).ok();
@@ -221,6 +245,9 @@ fn on_a_page(file: &str, title: &str, ready: &str, before: Option<&str>, mode: M
     let model = Scripted::new(["look".to_string(), written, "done \"ok\"".into()].map(Turn::says).to_vec());
     let (door, lane) = (model.clone(), |m: &str| Lane { model: m.into(), effort: Effort::Low, fast: false });
     let is_live = live.is_some();
+    // What is said one after the other, each when the one before is done.
+    let mut said: std::collections::VecDeque<String> = live.iter().flat_map(|l| l.split(" || ")).map(str::to_string).collect();
+    let first = said.pop_front();
     let doors = Doors {
         library: None,
         imagine: None,
@@ -243,11 +270,22 @@ fn on_a_page(file: &str, title: &str, ready: &str, before: Option<&str>, mode: M
     }
     let result = tokio::runtime::Runtime::new().expect("a runtime").block_on(async {
         let brain = Brain::start(body, Settings::default(), Vec::new(), doors);
-        brain.send(Command::Say(live.unwrap_or_else(|| "do the whole thing on this page by its rule".into())));
+        brain.send(Command::Say(first.unwrap_or_else(|| "do the whole thing on this page by its rule".into())));
         let until = Instant::now() + Duration::from_secs(longest);
         loop {
             if is_live {
+                if face.0.load(std::sync::atomic::Ordering::Relaxed)
+                    && let Some(next) = said.pop_front()
+                {
+                    face.0.store(false, std::sync::atomic::Ordering::Relaxed);
+                    println!("  {:.1} the user says: {next}", began.elapsed().as_secs_f32());
+                    brain.send(Command::Say(next));
+                }
                 if face.0.load(std::sync::atomic::Ordering::Relaxed) || Instant::now() > until {
+                    // A rule works on when the answer is long over.
+                    if file == "video.html" && query == "?watch" {
+                        tokio::time::sleep(Duration::from_secs(14)).await;
+                    }
                     return String::new();
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -276,6 +314,22 @@ pub fn page_loop_on_a_page_that_nobody_knows() {
     println!("  the page says: Right: {told}");
     let pressed: u32 = result.split("\"pressed\":").nth(1).and_then(|t| t.split('}').next()?.parse().ok()).unwrap_or_else(|| panic!("{result}"));
     assert!(pressed > 30 && told == format!("{pressed} Wrong: 0 Harbour: 4"), "{result}, the page says {told}");
+}
+
+/// An arm that is steered by what the picture shows, as a model once wrote it. The page itself says where the can is.
+const ARM: &str = r#"
+var cam=see().items.filter(function(i){return i.name.indexOf('Robot arm')==0})[0],L=cam.x,T=cam.y,W=cam.w,H=cam.h,u=W/700,looks=0,spent=0;
+function dark(s){return parseInt(s.substr(-6,2),16)<110&&parseInt(s.substr(-4,2),16)<110&&parseInt(s.substr(-2,2),16)<110}
+function claw(){var t=Date.now(),p=pic(L,T,W,H,140,96);looks++;spent+=Date.now()-t;var w=W/p[0].length,h=H/p.length,x0=1e9,x1=-1,y1=-1;for(var r=0;r<p.length;r++)for(var c=0;c<p[r].length;c++)if(dark(p[r][c])){var x=L+(c+0.5)*w;x0=Math.min(x0,x);x1=Math.max(x1,x);y1=Math.max(y1,T+(r+0.5)*h)}return x1<0?null:{x:(x0+x1)/2,y:y1-28*u}}
+function go(tx,ty){for(var i=0;i<120;i++){var c=claw();if(!c)return false;var dx=tx-c.x,dy=ty-c.y,k=Math.abs(dx)>6*u?(dx>0?'D':'A'):Math.abs(dy)>6*u?(dy>0?'S':'W'):null;if(!k)return true;act('press "'+k+'"')}return false}
+var a=go(L+520*u,T+330*u);act('press "E"');var b=go(L+190*u,T+370*u);act('press "E"');
+return {can:a,tray:b,looks:looks,each:Math.round(spent/looks)};"#;
+
+pub fn page_loop_steers_an_arm_by_what_it_sees() {
+    let (result, page) = with_a_loop("video.html?claw", "Glider video desk", "State: ", None, ARM, 100);
+    let state = page.items.iter().find_map(|i| i.name.strip_prefix("State: ")).expect("the page tells").to_string();
+    println!("  the page says: {state}");
+    assert!(state.starts_with("can in the tray"), "{result}");
 }
 
 pub fn page_loop_plays_by_rules_that_only_the_model_knows() {

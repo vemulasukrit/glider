@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Glider video desk</title>
+<style>body{font:15px sans-serif;margin:16px}button{padding:5px 10px}.on{background:#e8a33d}.step{width:34px;padding:5px 0;margin:1px;font-size:11px}#area{position:relative;margin-top:10px}canvas{display:block}.spot{position:absolute;opacity:0;border:0;padding:0}td,th{padding:4px 10px;text-align:left}textarea{width:900px;height:150px;font:15px monospace}</style></head><body>
+<div id="tells">State: ready</div><div id="area"></div>
+<script>
+// Eight small tasks of the kind that people show in films about such helpers. `?name` says which.
+const area = document.getElementById("area"), tell = t => document.getElementById("tells").textContent = "State: " + t;
+const add = (html, to = area) => { const d = document.createElement("div"); d.innerHTML = html; to.append(d); return d }, $ = id => document.getElementById(id);
+const paint = (w, h, name) => { add(`<div style="position:relative"><canvas id="c" width="${w}" height="${h}" role="img" aria-label="${name}"></canvas></div>`); return $("c").getContext("2d") };
+const tasks = {
+  quiz() {
+    add(`<button id="g">Game</button> <button id="l">Answer list</button><div id="game"><h3 id="q">Press Start. You have 25 seconds.</h3><button id="s">Start</button> <span id="t"></span><p><input id="a" aria-label="Your answer"> <button id="ok">Submit</button></div>
+      <div id="list" hidden><p>Search a question to see its answers. <input id="f" aria-label="Search questions"><table><tbody id="rows"></tbody></table></div>`);
+    const verbs = ["melts", "floats", "echoes", "folds", "rusts", "retracts", "glows", "bounces", "shrinks", "spins"], kinds = ["physically", "slowly", "loudly", "at night", "under water", "by itself"];
+    const all = kinds.flatMap((k, i) => verbs.map((v, j) => ["Name something that " + (i ? v + " " + k : k + " " + v), "Common " + v, i || j != 5 ? "Rare " + (i * 10 + j) : "Snail eye stalk"]));
+    const question = all[5][0]; let began = 0, over = false;
+    const show = game => { $("game").hidden = !game; $("list").hidden = game };
+    $("g").onclick = () => show(true); $("l").onclick = () => show(false);
+    $("f").oninput = () => { const w = $("f").value.toLowerCase().trim(); $("rows").innerHTML = w.length < 3 ? "" : "<tr><th>Question<th>Most common answer, 1 point<th>Rarest answer, 100 points</tr>" + all.filter(r => r[0].toLowerCase().includes(w)).map(r => `<tr><td>${r.join("<td>")}</tr>`).join("") };
+    $("s").onclick = () => { began = performance.now(); $("q").textContent = question; $("s").disabled = true; const i = setInterval(() => { const left = 25 - (performance.now() - began) / 1000; $("t").textContent = Math.ceil(left) + " s left"; if (left < 0 || over) clearInterval(i); if (left < 0 && !over) { over = true; tell("too late") } }, 200) };
+    $("ok").onclick = () => { if (over || !began) return; over = true; tell(`answered "${$("a").value}" after ${((performance.now() - began) / 1000).toFixed(1)} s, ${$("a").value.trim().toLowerCase() == "snail eye stalk" ? "right" : "wrong"}`) };
+  },
+  type() {
+    const text = "the boat left the harbour before the sun was up and nobody on the pier could say who had untied it because the rope was still wet and neatly rolled beside the lamp while a small dog looked at the water as if it knew the answer and later that day the same boat came back empty with fresh bread on the bench and a note that only said thank you for waiting please feed the dog and keep one loaf for the captain who will be hungry when he finds the road home again";
+    add(`<p style="width:900px;line-height:1.6">${text}</p><textarea id="a" aria-label="Type here"></textarea>`); let began = 0;
+    $("a").oninput = () => { began ||= performance.now(); const v = $("a").value; let ok = 0; for (let n = 0; n < v.length; n++) ok += v[n] == text[n]; tell(`${ok} of ${text.length} letters right, ${v.length - ok} wrong, in ${((performance.now() - began) / 1000).toFixed(2)} s`) };
+  },
+  beat() {
+    const on = { Kick: [1, 9], Snare: [5, 13], Clap: [3, 7, 15], Hat: [1, 3, 5, 7, 9, 11, 13, 15] }, vol = { Kick: 70, Snare: 60, Clap: 40, Hat: 50 };
+    for (const r in on) { const d = add(`<span style="display:inline-block;width:60px">${r}</span>`); for (let n = 1; n <= 16; n++) { const b = document.createElement("button"); b.className = "step"; b.textContent = n; b.setAttribute("aria-label", `${r} step ${n}`); const look = () => { b.classList.toggle("on", on[r].includes(n)); b.setAttribute("aria-pressed", on[r].includes(n)) }; look(); b.onclick = () => { on[r] = on[r].includes(n) ? on[r].filter(x => x != n) : [...on[r], n].sort((a, b) => a - b); look(); say() }; d.append(b) } const v = document.createElement("input"); v.type = "number"; v.value = vol[r]; v.style.width = "60px"; v.setAttribute("aria-label", r + " volume"); v.oninput = () => { vol[r] = +v.value; say() }; d.append(v) }
+    const say = () => tell(Object.keys(on).map(r => `${r} ${on[r].join(",")} at ${vol[r]}`).join("; "));
+  },
+  edit() {
+    const val = { "Exposure": 0, "Steve audio dB": -4, "Music audio dB": -9 }, past = [];
+    add(`<button id="u">Undo</button> <button id="x">Export</button><div id="d" hidden><input id="n" aria-label="File name" value="Sequence 01"> <button id="y">Save</button></div>`);
+    let out = ""; const say = () => tell(Object.keys(val).map(k => k + " " + val[k]).join("; ") + "; exported " + (out || "nothing")), fields = {};
+    for (const k in val) { fields[k] = add(`<label>${k} <input type="number" step="0.1" value="${val[k]}" aria-label="${k}"></label>`).querySelector("input"); fields[k].onchange = () => { past.push([k, val[k]]); val[k] = +fields[k].value; say() } }
+    const undo = () => { const p = past.pop(); if (p) { val[p[0]] = p[1]; fields[p[0]].value = p[1]; say() } };
+    $("u").onclick = undo; onkeydown = e => { if (e.ctrlKey && e.key == "z") { e.preventDefault(); undo() } }; $("x").onclick = () => $("d").hidden = false; $("y").onclick = () => { out = `"${$("n").value}"`; $("d").hidden = true; say() }; say();
+  },
+  feed() {
+    add(`<button id="n">Next clip</button> <button id="k">Like</button>`); const c = paint(420, 560, "Clip"), what = ["ball", "house", "tree", "ball", "car", "house", "sun", "boat", "tree", "car", "boat", "ball"]; let at = 0, liked = [];
+    const draw = () => { const w = what[at % 12], f = (s, ...p) => { c.fillStyle = s; c.beginPath(); p.forEach(q => c.lineTo(...q)); c.fill() }, o = (s, x, y, r) => { c.fillStyle = s; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill() };
+      c.fillStyle = ["#bcd9ee", "#f2d9b8", "#d5e8c8"][at % 3]; c.fillRect(0, 0, 420, 560); c.fillStyle = w == "boat" ? "#2d6f9e" : "#7aa35c"; c.fillRect(0, 380, 420, 180);
+      if (w == "ball") o("#d8433b", 210, 330, 60); if (w == "sun") o("#f7c531", 210, 180, 80); if (w == "house") { f("#e9e2d0", [110, 250], [310, 250], [310, 390], [110, 390]); f("#a5432f", [90, 250], [210, 150], [330, 250]) } if (w == "tree") { f("#6b4a2b", [195, 280], [225, 280], [225, 400], [195, 400]); o("#3d7a3a", 210, 230, 85) }
+      if (w == "car") { f("#3b5bc4", [90, 320], [130, 260], [270, 260], [330, 320], [330, 370], [90, 370]); o("#222", 140, 375, 26); o("#222", 280, 375, 26) } if (w == "boat") { f("#7a3b1e", [100, 370], [320, 370], [280, 420], [140, 420]); f("#fff", [205, 170], [205, 355], [110, 355]); f("#f3e7d3", [215, 200], [215, 355], [290, 355]) }
+      tell(`clip ${at + 1}, liked ${liked.join(",") || "none"}`) };
+    $("n").onclick = () => { at++; draw() }; $("k").onclick = () => { liked.push(at + 1); draw() }; draw();
+  },
+  cards() {
+    add(`<button data-c="Knight">Knight</button> <button data-c="Archers">Archers</button> <button data-c="Heal">Heal</button> <span id="h">Pick a card, then press a place</span>`); const c = paint(480, 560, "Battle field"); let card = "", put = [];
+    const draw = () => { c.fillStyle = "#6fa85a"; c.fillRect(0, 0, 480, 560); c.fillStyle = "#4a8fc0"; c.fillRect(0, 260, 480, 40); c.fillStyle = "#a88753"; c.fillRect(80, 255, 60, 50); c.fillRect(340, 255, 60, 50);
+      for (const [x, y, s] of [[85, 60, "#c93a3a"], [345, 60, "#c93a3a"], [85, 450, "#3a62c9"], [345, 450, "#3a62c9"]]) { c.fillStyle = s; c.fillRect(x, y, 50, 50) } c.fillStyle = "#fff"; c.font = "13px sans-serif"; c.fillText("178", 358, 480); c.fillText("900", 98, 480); put.forEach(p => c.fillText(p[0], p[2] * 40 + 2, p[1] * 40 + 25)) };
+    document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { card = b.dataset.c; $("h").textContent = card + ": now press a place" });
+    for (let r = 0; r < 14; r++) for (let k = 0; k < 12; k++) { const s = document.createElement("button"); s.className = "spot"; s.style.cssText = `left:${k * 40}px;top:${r * 40}px;width:40px;height:40px`; s.onclick = () => { if (!card) return; put.push([card, r, k]); card = ""; draw(); tell(put.map(p => `${p[0]} at row ${p[1]} column ${p[2]}`).join("; ")) }; $("c").parentNode.append(s) } draw();
+  },
+  claw() {
+    const c = paint(700, 480, "Robot arm camera"); let x = 90, y = 90, held = false, can = [520, 330], tray = [190, 370], keys = 0;
+    const draw = () => { c.fillStyle = "#cfc6b8"; c.fillRect(0, 0, 700, 480); c.fillStyle = "#8a8f98"; c.fillRect(tray[0] - 70, tray[1] - 50, 140, 100); c.fillStyle = "#c93a3a"; c.fillRect(330, 120, 40, 40); c.fillStyle = "#2f9e4f"; c.beginPath(); c.arc(...can, 22, 0, 7); c.fill(); c.strokeStyle = "#222"; c.lineWidth = 5; c.strokeRect(x - 28, y - 28, 56, 56); c.beginPath(); c.moveTo(x, y - 40); c.lineTo(x, 0); c.stroke();
+      const inside = !held && Math.abs(can[0] - tray[0]) < 60 && Math.abs(can[1] - tray[1]) < 40; tell(`${held ? "holding the can" : inside ? "can in the tray" : "can on the table"}, ${keys} keys`) };
+    add(`<p>W A S D move the arm, E closes or opens the claw.</p>` + [..."WASDE"].map(k => `<button onclick="window.onkeydown({ key: '${k}' })">${k}</button>`).join(" ")); onkeydown = e => { const d = { w: [0, -10], s: [0, 10], a: [-10, 0], d: [10, 0] }[e.key.toLowerCase()]; if (d) { x += d[0]; y += d[1]; if (held) can = [x, y] } else if (e.key.toLowerCase() == "e") { if (held) held = false; else if (Math.hypot(x - can[0], y - can[1]) < 16) { held = true; can = [x, y] } } else return; keys++; draw() }; draw();
+  },
+  watch() {
+    add(`<button id="p">Pause</button>`); const c = paint(600, 380, "Film"); let on = true, green = 0, t = 0; const began = performance.now();
+    $("p").onclick = () => { if (!on) return; on = false; tell(green ? `paused ${Math.round(performance.now() - green)} ms after green` : "paused too early") }; tell("playing");
+    (function next() { if (!on) return; t++; const go = performance.now() - began > 16000; if (go && !green) green = performance.now(); c.fillStyle = "#26303a"; c.fillRect(0, 0, 600, 380); c.fillStyle = "#e9a13a"; c.fillRect((t * 3) % 600, 290, 70, 36); c.fillStyle = go ? "#22c55e" : "#d63a3a"; c.beginPath(); c.arc(480, 110, 55, 0, 7); c.fill(); requestAnimationFrame(next) })();
+  },
+};
+tasks[location.search.slice(1)]();
+</script></body></html>

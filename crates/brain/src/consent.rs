@@ -581,7 +581,11 @@ fn hands_in(text: &str) -> bool {
     const ENDS: &[&str] = &["submit", "book", "order", "buy", "pay", "purchase", "reserve", "register", "apply", "enroll", "enrol", "complete", "finish"];
     const FIRST: &[&str] = &["before", "until", "unless", "till", "wait", "when", "if", "once", "after", "later", "draft", "only", "check"];
     let words = split(text);
-    has(&words, ENDS) && !has(&words, FIRST) && !has(&words, NOT)
+    // "You only have 25 seconds" says how long, and holds nothing back.
+    const TIME: &[&str] = &["second", "seconds", "sec", "secs", "minute", "minutes", "min", "mins", "hour", "hours", "time"];
+    let is_a_limit = |n: usize| words[n] == "only" && words[n + 1..].iter().take(4).take_while(|x| !ENDS.contains(&x.as_str())).any(|x| TIME.contains(&x.as_str()));
+    let is_held = (0..words.len()).any(|n| FIRST.contains(&words[n].as_str()) && !is_a_limit(n));
+    has(&words, ENDS) && !is_held && !has(&words, NOT)
 }
 
 /// "The", "it", "please": such a word names nobody and nothing.
@@ -1197,14 +1201,36 @@ mod tests {
     fn a_form_on_the_way_of_a_task_is_handed_in() {
         let form = Deed { risk: Risk::Send, about: String::new(), exact: String::new(), amount: None, seen: false };
         let page = on("Payments & Order Summary", "Submit");
-        for said in [&["My mobile number is 9000000000. Fill it in and quickly submit."][..], &["book four tickets for tonight", "my mail is on the clipboard"], &["register me for the course"]] {
+        for said in [&["My mobile number is 9000000000. Fill it in and quickly submit."][..], &["book four tickets for tonight", "my mail is on the clipboard"], &["register me for the course"],
+            &["look up the rarest answer in the list, go back, type it in and submit it. you only have 25 seconds"], &["submit the form, there are only two minutes left"]] {
             assert_eq!(at(said, &form, &page), Verdict::Go, "{said:?}");
         }
-        for said in [&["fill in my name here"][..], &["fill it in but let me check before you submit"], &["what is this form for"], &[]] {
+        for said in [&["fill in my name here"][..], &["fill it in but let me check before you submit"], &["only fill it in, I submit in two minutes"], &["what is this form for"], &[]] {
             assert!(asks(&at(said, &form, &page)), "{said:?}");
         }
         assert_eq!(at(&["fill it in but don't submit it"], &form, &page), Verdict::No);
         assert!(asks(&at(&["book four tickets"], &form, &on("Reply", "Send to all"))), "that is no form");
+    }
+
+    #[test]
+    fn an_answer_is_handed_in_when_he_said_so() {
+        let form = Deed { risk: Risk::Send, about: String::new(), exact: String::new(), amount: None, seen: false };
+        let said = "press start, then look up the rarest answer to that question in the answer list, go back, type it in and submit it. you only have 25 seconds";
+        let mut page = on("Quiz desk - Profile 1 - Microsoft Edge", "Submit");
+        assert_eq!(at(&[said], &form, &page), Verdict::Go, "an empty page");
+        let item = |id, kind, name: &str, value: &str| glider_core::Item { id, kind, name: name.into(), value: Some(value.into()).filter(|v: &String| !v.is_empty()), ..glider_core::Item::default() };
+        use glider_core::Kind;
+        for i in [
+            item(1, Kind::Edit, "Address and search bar", "C:/desk/quiz.html"),
+            item(5, Kind::Document, "Quiz desk", "file:///C:/desk/quiz.html"),
+            item(6, Kind::Edit, "Adressleiste", "C:/desk/quiz.html"),
+            item(2, Kind::Heading, "Name something that physically retracts", ""),
+            item(3, Kind::Edit, "Your answer", "Snail eye stalk"),
+            item(4, Kind::Button, "Submit", ""),
+        ] {
+            page.scene.items.push(i);
+            assert_eq!(at(&[said], &form, &page), Verdict::Go, "{:?}", page.scene.items.last());
+        }
     }
 
     #[test]

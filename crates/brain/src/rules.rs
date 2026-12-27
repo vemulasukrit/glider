@@ -141,6 +141,8 @@ struct Memory {
     first: Option<Look0>,
     area: Option<Area>,
     looks: u32,
+    /// A colour of this kind was there from the beginning, so only the very shade counts.
+    is_exact: Option<bool>,
     /// The list that was read last.
     scene: Option<Arc<Scene>>,
 }
@@ -308,7 +310,13 @@ fn check(cond: &Cond, mut view: View, body: &Body, senses: &Senses, memory: &mut
         Cond::Still => yes(body.eyes.settle(Duration::from_millis(400), Duration::from_millis(900))),
         Cond::Color { rgb, part } => {
             let area = to_desktop(view.picture.as_deref(), *part)?;
-            yes(share_of(&picture_of(body, area, true)?, *rgb)? >= 0.04)
+            let picture = picture_of(body, area, true)?;
+            // "When the light turns green": nobody knows the shade before it is there.
+            let is_exact = match memory.is_exact {
+                Some(known) => known,
+                None => *memory.is_exact.insert(share_of(&picture, |p| is_like(p, *rgb))? >= 0.01),
+            };
+            yes(share_of(&picture, |p| is_shade(p, *rgb) || !is_exact && is_like(p, *rgb))? >= 0.04)
         }
         Cond::User(on) => yes(user_pressed(&view, body, on, senses, memory)),
         // These wait on the clock and on the microphone.
@@ -400,8 +408,31 @@ fn picture_of(body: &Body, area: Area, sharp: bool) -> Option<Picture> {
     body.eyes.look(&look).ok()
 }
 
+/// Almost exactly this colour.
+fn is_shade(p: [u8; 3], c: [u8; 3]) -> bool {
+    p.iter().zip(c).all(|(p, c)| p.abs_diff(c) <= 28)
+}
+
+/// A colour that people call by the same name, and that is about as bright. Greys have no such name.
+fn is_like(p: [u8; 3], c: [u8; 3]) -> bool {
+    /// Where red ends, orange, yellow, green, cyan, blue, purple and pink, in degrees.
+    const ENDS: [f32; 8] = [15.0, 45.0, 70.0, 165.0, 195.0, 255.0, 290.0, 345.0];
+    let named = |[r, g, b]: [u8; 3]| {
+        let (r, g, b) = (f32::from(r), f32::from(g), f32::from(b));
+        let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+        let wide = most - least;
+        if most < 60.0 || wide < most * 0.35 {
+            return None;
+        }
+        let hue = if most == r { (g - b) / wide } else if most == g { 2.0 + (b - r) / wide } else { 4.0 + (r - g) / wide };
+        let hue = (hue * 60.0).rem_euclid(360.0);
+        Some((ENDS.iter().position(|end| hue < *end).unwrap_or(0), most))
+    };
+    matches!((named(p), named(c)), (Some((a, x)), Some((b, y))) if a == b && (x - y).abs() <= 100.0)
+}
+
 /// How much of a picture has nearly this colour, from 0 to 1.
-fn share_of(picture: &Picture, [r, g, b]: [u8; 3]) -> Option<f32> {
+fn share_of(picture: &Picture, is_it: impl Fn([u8; 3]) -> bool) -> Option<f32> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(&picture.bytes[..]));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;
@@ -411,8 +442,25 @@ fn share_of(picture: &Picture, [r, g, b]: [u8; 3]) -> Option<f32> {
     if each < 3 {
         return None;
     }
-    let near = |p: &&[u8]| p[0].abs_diff(r).max(p[1].abs_diff(g)).max(p[2].abs_diff(b)) <= 28;
     let all = pixels[..info.buffer_size()].chunks_exact(each);
     let count = all.len().max(1);
-    Some(all.filter(near).count() as f32 / count as f32)
+    Some(all.filter(|p| is_it([p[0], p[1], p[2]])).count() as f32 / count as f32)
+}
+
+#[cfg(test)]
+mod colour_tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_is_known_by_its_name_and_not_by_its_shade() {
+        let green = [0, 0xc0, 0];
+        for like in [[0x22, 0xc5, 0x5e], [0, 0xff, 0], [0x2e, 0x9e, 0x4f]] {
+            assert!(is_like(like, green), "{like:?}");
+        }
+        for other in [[0xd6, 0x3a, 0x3a], [0xe9, 0xa1, 0x3a], [0x26, 0x30, 0x3a], [0x4a, 0x8f, 0xc0], [0xff; 3], [0; 3], [0x80, 0x88, 0x80]] {
+            assert!(!is_like(other, green), "{other:?}");
+        }
+        assert!(!is_like([0x80; 3], [0x80; 3]), "a grey has no name");
+        assert!(is_shade([0x80; 3], [0x88; 3]) && !is_shade([0x80; 3], [0xa0; 3]));
+    }
 }

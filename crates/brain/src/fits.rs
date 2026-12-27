@@ -171,7 +171,7 @@ pub fn is_told_to_all(w: &Wish, p: &Place) -> bool {
 fn says_something_else(w: &Wish, p: &Place) -> bool {
     const HEADS: &[&str] = &["subject", "to", "cc", "bcc", "title", "date", "search", "address"];
     let is_text = |i: &&Item| matches!(i.kind, Kind::Edit | Kind::Document) && !HEADS.contains(&crate::words::plain(&i.name).as_str()) && !TO.contains(&crate::words::plain(&i.name).as_str());
-    let texts: Vec<&str> = p.scene.items.iter().filter(is_text).filter_map(|i| i.value.as_deref()).filter(|v| !v.trim().is_empty()).collect();
+    let texts: Vec<&str> = p.scene.items.iter().filter(is_text).filter(|i| !is_the_pages_address(i, &p.scene.items)).filter_map(|i| i.value.as_deref()).filter(|v| !v.trim().is_empty()).collect();
     let text = texts.join(" ");
     if has_a_gap(&text) || looks_secret(&text) || lacks_its_file(w, p) {
         return true;
@@ -195,6 +195,19 @@ fn says_something_else(w: &Wish, p: &Place) -> bool {
     real.len() >= 2 && !real.iter().any(|x| written.iter().any(|t| fits(x, t)))
 }
 
+/// Where a browser is, in its address bar and as the value of the page. Nobody wrote that to send it.
+fn is_the_pages_address(item: &Item, all: &[Item]) -> bool {
+    let is_link = |v: &str| v.contains("://") && !v.trim().contains(char::is_whitespace);
+    let Some(value) = item.value.as_deref().map(|v| v.trim().trim_end_matches('/')).filter(|v| !v.is_empty()) else { return false };
+    if item.kind == Kind::Document {
+        return is_link(value);
+    }
+    let pages = all.iter().filter(|i| i.kind == Kind::Document).filter_map(|i| i.value.as_deref()).filter(|v| is_link(v));
+    let bar = split(&item.name);
+    pages.map(|v| v.trim().trim_end_matches('/')).any(|page| page == value || page.strip_suffix(value).is_some_and(|start| start.ends_with(['/', '.'])))
+        || ["address", "search"].iter().all(|x| bar.iter().any(|b| b == x))
+}
+
 /// "Five minutes late" and "5 min late", "at five" and "at 5".
 fn has_digits_of(content: &str, n: f64) -> bool {
     n.fract() == 0.0 && split(content).iter().any(|x| is_same_word(x, &format!("{n:.0}")) || day(x).is_some_and(|d| f64::from(d) == n))
@@ -216,7 +229,14 @@ fn is_a_clock(content: &str, text: &str) -> bool {
 /// What the message should say, if the user told it: "tell Tom that Friday works".
 fn content(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
-    if let Some(at) = [" that ", " saying "].iter().filter_map(|m| lower.find(m).map(|n| n + m.len())).min() {
+    // "The answer to that question": there it only points at something.
+    const BEFORE: &[&str] = &["to", "of", "in", "into", "on", "for", "with", "at", "from", "like", "about", "by", "after", "before", "and", "then", "or", "is", "was"];
+    let points = |at: &usize| {
+        let before = lower[..*at].rsplit(char::is_whitespace).next().unwrap_or_default().trim_matches(|c: char| !c.is_alphanumeric());
+        BEFORE.contains(&before)
+    };
+    let that = lower.match_indices(" that ").map(|(n, _)| n).find(|n| !points(n)).map(|n| n + " that ".len());
+    if let Some(at) = that.into_iter().chain(lower.find(" saying ").map(|n| n + " saying ".len())).min() {
         return lower.get(at..).map(String::from);
     }
     let all = clauses(text);
@@ -224,6 +244,10 @@ fn content(text: &str) -> Option<String> {
     let clause = &all[at];
     let verb = clause.iter().position(|x| kinds(x).contains(&"say"))?;
     let rest = all[at..].concat();
+    // "Type it in" tells nothing of what is written.
+    if matches!(rest.get(verb + 1).map(String::as_str), Some("it" | "this" | "that" | "them")) && matches!(rest.get(verb + 2).map(String::as_str), None | Some("in" | "into" | "there" | "here" | "down")) {
+        return None;
+    }
     let rest: Vec<String> = rest[verb + 1..].iter().skip_while(|x| matches!(x.as_str(), "the" | "my" | "to" | "a")).skip(1).cloned().collect();
     // "Tell him, and send it": the last part is an order of its own.
     let end = rest.windows(2).position(|p| p[0] == "send" && matches!(p[1].as_str(), "it" | "this" | "that")).unwrap_or(rest.len());
