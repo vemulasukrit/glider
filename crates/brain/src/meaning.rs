@@ -30,7 +30,7 @@ const WAYS: &[(&str, &str)] = &[
     ("not now", "wait"), ("abhi nahi", "wait"), ("abhi mat", "wait"), ("leave it $", "wait"), ("leave that $", "wait"), ("leave this $", "wait"), ("leave it be", "wait"),
     ("leave * for now", "wait"), ("leave it alone", "wait"), ("leave that alone", "wait"), ("leave this alone", "wait"), ("leave them alone", "wait"), ("leave * alone", "wait not *"),
     ("rehne do", "wait"), ("rehne de", "wait"), ("chhodo", "wait"), ("chhod do", "wait"), ("chodo", "wait"), ("chod do", "wait"), ("jaane do", "wait"), ("jane do", "wait"),
-    ("never mind", "wait"), ("nevermind", "wait"), ("forget it", "wait"), ("forget that $", "wait"), ("forget about it", "wait"), ("forget about that", "wait"), ("scratch that", "wait"),
+    ("never mind", "wait"), ("nevermind", "wait"), ("forget it", "wait"), ("forget that $", "wait"), ("forget about it", "wait"), ("forget about that", "wait"), ("scratch that", "wait"), ("scrap that $", "wait"), ("scrap it $", "wait"), ("don't bother $", "wait"), ("cancel that $", "wait"), ("leave it be", "wait"),
     ("park it", "wait"), ("park that", "wait"), ("park this", "wait"), ("changed my mind", "wait"), ("between you and me", "don't send"), ("keep it to yourself", "don't send"),
     ("keep this to yourself", "don't send"), ("stop there", "wait"), ("stop here", "wait"), ("nothing goes out", "don't send"), ("nothing leaves", "don't send"),
     ("leave * out of it", "not to *"), ("leave * out of this", "not to *"), ("leave * out", "without *"), ("hands off", "not"), ("nobody else", "not everyone"), ("no one else", "not everyone"),
@@ -204,7 +204,7 @@ pub fn mood(clause: &[String]) -> Mood {
 /// commits him to anything.
 pub fn only_wants_to_know(said: &str) -> bool {
     const LOOKS: &[&str] = &[
-        "read", "show", "explain", "summarise", "summarize", "find", "look", "check", "tell me", "scroll", "watch", "keep an eye", "compare", "describe", "translate", "list", "search", "dekho", "dikhao", "batao",
+        "read", "show", "explain", "summarise", "summarize", "find", "look", "check", "tell me", "scroll", "watch", "keep an eye", "compare", "describe", "translate", "list", "search", "help me think", "help me decide", "help me choose", "help me understand", "help me see", "give me a nudge", "nudge me", "ping me", "let me know", "remind me", "dekho", "dikhao", "batao",
     ];
     let all: Vec<Vec<String>> = clauses(said);
     let looks = |c: &Vec<String>| {
@@ -212,7 +212,10 @@ pub fn only_wants_to_know(said: &str) -> bool {
         let does_more = c.windows(2).any(|p| matches!(p[0].as_str(), "and" | "then") && !kinds(&p[1]).is_empty());
         !does_more && (mood(c) == Mood::Question || LOOKS.iter().any(|l| rest.starts_with(&l.split(' ').collect::<Vec<_>>())) || rest.is_empty())
     };
-    !all.is_empty() && all.iter().all(looks)
+    // "The lady said I need some program, is that this": a question, and what stands around it orders nothing.
+    let asks = all.iter().any(|c| mood(c) == Mood::Question);
+    let orders = |c: &Vec<String>| c.iter().enumerate().any(|(n, x)| !kinds(x).is_empty() && is_ordered_at(c, n));
+    !all.is_empty() && all.iter().all(|c| looks(c) || asks && (matches!(mood(c), Mood::Report | Mood::Dream) || !orders(c) && c.len() > 3))
 }
 
 /// What may stand before the verb of an order.

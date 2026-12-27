@@ -292,6 +292,8 @@ fn kind(word: &str) -> Kind {
         "check" => Kind::Check,
         "dropdown" => Kind::Combo,
         "text" => Kind::Text,
+        "heading" => Kind::Heading,
+        "row" => Kind::Row,
         other => panic!("a new kind of control: {other}"),
     }
 }

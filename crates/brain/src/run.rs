@@ -425,7 +425,12 @@ impl Runner {
         let item = found.and_then(|f| f.item.as_ref());
         let target = || found.map(|f| f.target).ok_or_else(|| Report::failed("say on what"));
         let changes = matches!(line, Line::Set { .. } | Line::Choose { .. });
-        if changes && item.is_some_and(deeds::is_private) {
+        if let Line::Set { text, .. } | Line::Type { text } = line
+            && deeds::is_a_code(text, &view.scene, &before.said)
+        {
+            return Err(Report { blocked: Some(Blocked::Password), ..Report::failed(ONLY_THE_USER) });
+        }
+        if changes && item.is_some_and(|i| deeds::is_private_in(i, &view.scene)) {
             return Err(Report { blocked: Some(Blocked::Password), ..Report::failed(ONLY_THE_USER) });
         }
         if matches!(line, Line::Press { .. } | Line::Toggle { .. }) && stakes::is_only_for_the_user(&view.scene) {
@@ -444,7 +449,7 @@ impl Runner {
                 Todo::Act(Act::Type { text: text.clone(), on: Some(target()?), replace: true, enter: false }, Wanted::Value(text.clone()))
             }
             Line::Type { text } => {
-                if view.scene.items.iter().any(|i| i.focused && deeds::is_private(i)) {
+                if view.scene.items.iter().any(|i| i.focused && deeds::is_private_in(i, &view.scene)) {
                     return Err(Report { blocked: Some(Blocked::Password), ..Report::failed(ONLY_THE_USER) });
                 }
                 Todo::Act(Act::Type { text: text.clone(), on: None, replace: false, enter: false }, Wanted::Change)
@@ -668,6 +673,12 @@ impl Runner {
         let app = ready.app.clone();
         match line {
             Line::Press { button: Button::Left, .. } | Line::Toggle { .. } | Line::Choose { .. } => {
+                let own = words.lines().next().unwrap_or_default();
+                let name = own.split('"').nth(1).unwrap_or_default();
+                // A link or an icon that is a program. Who sorts his files only picks it.
+                if starts_a_program_file(name) && !deeds::only_picks(&before.said) {
+                    return Some(deeds::of_card(Approval { area: None, ..risk::approval(Risk::Install, name) }));
+                }
                 let risk = risk::press(words, &app)?;
                 // The newest list, because the yes is for exactly what is there now.
                 self.refresh(&mut ready.view).await;

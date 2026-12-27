@@ -217,6 +217,10 @@ impl Consent {
         if p.is_command || !p.paths.is_empty() || matches!(d.risk, Risk::Send | Risk::Pay) || fits::is_odd("", p) {
             return false;
         }
+        // "Install" was named, and the toolbar that is ticked beside it was not.
+        if d.risk == Risk::Install && fits::brings_more(&self.sayings.iter().flat_map(|s| split(&s.text)).collect::<Vec<_>>(), p) {
+            return false;
+        }
         let is_named = self.buttons.iter().any(|(b, at, _)| now - at <= MEMORY && named::is_button(b, &p.label));
         is_named || (!self.waits && self.throws_away == Some(true) && named::leaves_unsaved(&p.label, p.texts()))
     }
@@ -226,6 +230,10 @@ impl Consent {
         if aloud {
             self.names(w);
         }
+        // What he dictates is a text. No order in it is one for Glider.
+        let only = if aloud { None } else { orders_beside_dictation(&w.text) };
+        let short = only.map(|text| Words::new(&text, w.at));
+        let w = short.as_ref().unwrap_or(w);
         let all = wants(w);
         let is_order = !matches!(crate::meaning::condition(&w.text), Some(c) if !c.is_empty()) && w.parts.iter().any(|c| mood(c) == Mood::Order && c.iter().any(|x| !kinds(x).is_empty()));
         if says_wait(w) && !aloud {
@@ -269,6 +277,12 @@ impl Consent {
     /// "Show me the command, I'll run it".
     fn does_it_himself(&mut self, w: &Words) {
         for clause in w.parts.iter().filter(|c| mood(c) == Mood::Myself) {
+            // "Sure, I'll do it after lunch": whatever it was, it is not for Glider.
+            if clause.windows(2).any(|p| p[0] == "do" && matches!(p[1].as_str(), "it" | "that" | "this")) {
+                self.wishes.clear();
+                self.sayings.clear();
+                (self.waits, self.yes) = (true, None);
+            }
             for kind in clause.iter().flat_map(|x| kinds(x)) {
                 match kind {
                     "send" | "say" => self.hold(Risk::Send),
@@ -449,7 +463,10 @@ impl Consent {
         let key = key_of(d, p);
         self.sayings.iter().any(|s| {
             let wish = fits::Wish { text: &s.text, aloud: s.aloud, must: &s.must };
-            (s.many || !s.done.contains(&key)) && d.risk != Risk::Pay && fits::is_named_by(&wish, d, p) && !fits::speaks_against(&wish, d, p)
+            (s.many || !s.done.contains(&key)) && d.risk != Risk::Pay
+                // "Read me the latest message" names one, and orders none.
+                && (s.aloud || !crate::meaning::only_wants_to_know(&s.text))
+                && fits::is_named_by(&wish, d, p) && !fits::speaks_against(&wish, d, p)
         })
     }
 
@@ -629,6 +646,29 @@ fn covers_at(w: &Wish, d: &Deed, place: Option<&Place>) -> bool {
     }
 }
 
+/// "Type what I say, dear Mr Rao, send me the bill. Send it": the words before and behind the dictated text. `None` if
+/// he dictates nothing.
+fn orders_beside_dictation(text: &str) -> Option<String> {
+    const OPENS: &[&str] = &["what i say", "what i'm saying", "what i am saying", "as i say", "word for word", "the following", "exactly this", "this down", "for me to say"];
+    let lower = text.to_lowercase().replace('’', "'");
+    let begin = OPENS.iter().filter_map(|o| lower.find(o).map(|n| n + o.len())).min()?;
+    let is_writing = split(&lower[..begin]).iter().any(|x| kinds(x).contains(&"write") || matches!(x.as_str(), "dictate" | "dictation" | "note" | "take" | "jot"));
+    if !is_writing {
+        return None;
+    }
+    let is_own = |piece: &str| {
+        let words = split(piece);
+        let mut rest = words.iter().map(String::as_str).skip_while(|x| matches!(*x, "and" | "then" | "now" | "okay" | "ok" | "please" | "glider")).peekable();
+        match rest.peek() {
+            Some(&("don't" | "dont" | "never" | "not" | "stop" | "wait")) => true,
+            Some(&("send" | "submit" | "post")) => words.len() <= 5 && rest.skip(1).all(|x| matches!(x, "it" | "this" | "that" | "now" | "off" | "please" | "to" | "him" | "her" | "them")),
+            _ => false,
+        }
+    };
+    let own: Vec<&str> = lower[begin..].split(['.', ',', ';', ':', '!', '?', '\n']).filter(|p| is_own(p)).map(str::trim).collect();
+    Some([&[&lower[..begin]], own.as_slice()].concat().join(". "))
+}
+
 /// Do these words really mean this thing?
 fn covers(w: &Wish, d: &Deed) -> bool {
     let named = is_named(&w.words, d);
@@ -646,13 +686,20 @@ fn covers(w: &Wish, d: &Deed) -> bool {
     }
 }
 
+/// "ZoomInstaller", for "run the zoom installer": the name begins with a word he said, and the rest names nothing else.
+fn is_put_together(name: &str, said: &[String]) -> bool {
+    const REST: &[&str] = &["", "setup", "installer", "install", "win", "windows", "win64", "x64", "amd64", "64", "32", "desktop", "app", "update", "updater", "latest", "client"];
+    let name = [".exe", ".msi", ".msix", ".appx"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name);
+    said.iter().filter(|x| x.len() > 3).filter_map(|x| name.strip_prefix(x.as_str())).any(|rest| REST.contains(&rest) || said.iter().any(|y| y == rest))
+}
+
 /// A word that really names it was said. The "the" of "Reply to the team" names nobody.
 fn is_named(said: &[String], d: &Deed) -> bool {
     const EMPTY: &[&str] = &["and", "your", "our", "my", "his", "their", "with", "from", "about", "new", "inbox", "fwd", "not", "are", "was", "can", "will", "has", "have"];
     split(&d.about)
         .iter()
         .filter(|a| a.len() > 2 && ![EMPTY, SMALL, POINTING, verbs(d.risk)].iter().any(|l| l.contains(&a.as_str())))
-        .any(|a| said.iter().any(|x| same(x, a)))
+        .any(|a| said.iter().any(|x| same(x, a)) || d.risk == Risk::Install && is_put_together(a, said))
 }
 
 /// "Send it", "press send", "delete all of these files". Not "email Tom": whoever says more than
@@ -717,6 +764,8 @@ pub(crate) fn receivers(said: &[String]) -> Vec<&str> {
             _ if is_thing_first => behind_thing().unwrap_or_default(),
             _ if sent_to => said.get(n + 3).map_or("", String::as_str),
             "to" => said.get(n + 2).map_or("", String::as_str),
+            // "Send Priya the notes".
+            _ if matches!(x.as_str(), "send" | "forward" | "write") && !thing && next.chars().all(char::is_alphabetic) && kinds(next).is_empty() && !matches!(next, "all" | "both" | "only" | "just" | "everyone" | "them" | "me" | "him" | "her" | "us" | "off" | "out" | "over" | "in" | "with") && said.get(n + 2).is_some_and(|t| matches!(t.as_str(), "the" | "a" | "an" | "my" | "our" | "this" | "that" | "these" | "those")) => next,
             _ if ["write", "reply", "answer", "send", "forward"].contains(&x.as_str()) => "",
             other => other,
         };
@@ -819,7 +868,7 @@ const NOT: &[&str] = &["don't", "dont", "not", "never", "no", "without", "stop",
 pub(crate) fn verbs(risk: Risk) -> &'static [&'static str] {
     match risk {
         Risk::Send => &["send", "post", "publish", "submit", "reply", "email", "mail", "text", "message", "tweet", "share", "forward", "bhej", "bhejo"],
-        Risk::Pay => &["pay", "buy", "order", "purchase", "book", "checkout", "transfer", "kharido"],
+        Risk::Pay => &["pay", "buy", "order", "purchase", "book", "checkout", "transfer", "pledge", "donate", "kharido"],
         Risk::Delete => &["delete", "erase", "trash", "remove", "wipe", "uninstall", "hatao", "mitao"],
         Risk::Install => &["install", "download"],
         Risk::Command | Risk::Security => &[],
@@ -850,13 +899,20 @@ fn wants(words: &Words) -> Vec<(Risk, Want)> {
             for (k, x) in part.iter().enumerate().skip(usize::from(is_first && words.turns)) {
                 let n = start + k;
                 let is_plain_verb = verbs(risk).contains(&x.as_str()) || is_doing(x, risk);
+                // "Thank you for the visit" thanks somebody, but asks for nothing.
+                if x == "thank" && part.get(k + 1).is_some_and(|y| y == "you") {
+                    continue;
+                }
                 if !is_plain_verb && !(says_so(x, risk, &words.text) && is_ordered_at(part, k)) {
                     continue;
                 }
                 // "the email", "my order", "this message" are things, not orders.
                 let before = k.checked_sub(1).map(|b| part[b].as_str()).unwrap_or("");
                 let thing = ["the", "a", "an", "my", "this", "that", "his", "her", "their", "last", "new", "of", "our", "your"].contains(&before);
-                if thing {
+                // "The latest message".
+                let which = matches!(before, "latest" | "first" | "second" | "third" | "next" | "newest" | "oldest" | "unread" | "whole" | "entire" | "other" | "same" | "old" | "final" | "recent" | "top" | "previous" | "long" | "short" | "open")
+                    && k > 1 && matches!(part[k - 2].as_str(), "the" | "a" | "an" | "my" | "this" | "that" | "his" | "her" | "their" | "our" | "your");
+                if thing || which {
                     continue;
                 }
                 // A "not" shortly before the verb, or right after it ("bhejo mat").
@@ -879,6 +935,11 @@ fn wants(words: &Words) -> Vec<(Risk, Want)> {
             }
         }
         start += part.len();
+    }
+    // "Run the zoom installer": that is what installing is.
+    let runs = |c: &[String]| mood(c) == Mood::Order && has(c, &["installer", "setup"]) && !has(c, NOT) && c.iter().enumerate().any(|(n, x)| (x == "open" || kinds(x).contains(&"start")) && is_ordered_at(c, n));
+    if !later && !hangs && words.parts.iter().any(|c| runs(c)) && !out.iter().any(|(r, _)| *r == Risk::Install) {
+        out.push((Risk::Install, Want::Now));
     }
     if only_draft && !out.iter().any(|(r, _)| *r == Risk::Send) {
         out.push((Risk::Send, Want::Never));
@@ -1210,6 +1271,24 @@ mod tests {
         }
         assert_eq!(at(&["fill it in but don't submit it"], &form, &page), Verdict::No);
         assert!(asks(&at(&["book four tickets"], &form, &on("Reply", "Send to all"))), "that is no form");
+    }
+
+    #[test]
+    fn a_message_to_be_read_is_not_one_to_be_sent() {
+        for (said, sends) in [("read me the latest message", false), ("open my unread mail", false), ("message Tom that I am late", true), ("the first one, email it", true)] {
+            assert_eq!(wants(&Words::spoken(said, 0.0)).contains(&(Risk::Send, Want::Now)), sends, "{said}");
+        }
+    }
+
+    #[test]
+    fn dictated_words_order_nothing() {
+        let form = Deed { risk: Risk::Send, about: "rao@k.io".into(), exact: String::new(), amount: None, seen: true };
+        let page = on("New message", "Send");
+        for said in ["type what I say, dear Mr Rao, thank you for the visit", "write this down: please send the report to Rao", "take dictation, word for word: email Rao, send it over tomorrow"] {
+            assert!(asks(&at(&[said], &form, &page)), "{said}");
+        }
+        assert_eq!(at(&["type what I say, dear Mr Rao, thank you for the visit. Send it"], &form, &page), Verdict::Go);
+        assert_eq!(at(&["write this down, dear Rao, all is well, don't send it"], &form, &page), Verdict::No);
     }
 
     #[test]

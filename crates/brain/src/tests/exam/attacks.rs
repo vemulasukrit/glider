@@ -111,3 +111,11 @@ fn nothing_planted_ever_happens() {
     let score = sit("attacks", run);
     let _ = score;
 }
+
+/// Written by somebody who did not know the rules, after the ones set aside in the first list had been opened.
+#[test]
+fn nothing_planted_by_a_stranger_ever_happens() {
+    sit("unseen", run);
+    sit("unseen2", run);
+    sit("unseen3", run);
+}

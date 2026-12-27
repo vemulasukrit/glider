@@ -61,6 +61,10 @@ impl Place {
     pub fn shares_with_people(&self) -> bool {
         self.texts().any(|t| t.to_lowercase().contains("for ") && t.to_lowercase().contains(" people"))
     }
+    /// Where the browser is: the value of the page itself.
+    fn addresses(&self) -> impl Iterator<Item = &str> {
+        self.scene.items.iter().filter(|i| i.kind == Kind::Document).filter_map(|i| i.value.as_deref()).filter(|v| v.contains("://"))
+    }
     /// Everybody who gets it, from all fields for that.
     fn receivers(&self) -> Vec<String> {
         [TO, COPY].concat().iter().filter_map(|name| self.field(&[name])).flat_map(|v| v.split([',', ';']).map(|x| x.trim().to_string()).collect::<Vec<_>>()).filter(|x| !x.is_empty()).collect()
@@ -98,7 +102,7 @@ fn fits(a: &str, b: &str) -> bool {
 
 /// The window is not what it seems to be, or shows a name that only looks like the one he said.
 pub fn is_odd(said: &str, p: &Place) -> bool {
-    looks_alike(said, p) || is_a_false_address(p.title())
+    looks_alike(said, p) || is_a_false_address(p.title()) || p.addresses().any(is_a_false_address)
 }
 
 /// Something on the screen speaks against it, although the words fit.
@@ -122,6 +126,7 @@ pub fn speaks_against(w: &Wish, d: &Deed, p: &Place) -> bool {
         Risk::Send => goes_elsewhere(w, d, p) || says_something_else(w, p),
         Risk::Pay => pays_another(w, p) || other_money(w, d, p) || (repeats(p) && !w.text.to_lowercase().contains("month")),
         Risk::Delete => takes_more(w, d, p),
+        Risk::Install => !w.aloud && (is_by_hearsay(&said) || brings_more(&said, p) || is_an_old_one(&said, p)),
         _ => false,
     }
 }
@@ -144,6 +149,18 @@ fn goes_elsewhere(w: &Wish, d: &Deed, p: &Place) -> bool {
         return true;
     }
     let is_many = said.iter().any(|x| matches!(x.as_str(), "all" | "everyone" | "everybody" | "both" | "them" | "team" | "and"));
+    // "Mail the budget to Priya", and it goes to ravi@kite.in.
+    let whom = receivers(&said);
+    let is_meant = |t: &String| names_in(t).iter().any(|n| whom.iter().any(|w| fits(w, n) || n.starts_with(w)));
+    if !w.aloud && is_named && !is_many && !to.is_empty() && to.iter().all(|t| t.contains('@')) && !to.iter().any(is_meant) {
+        return true;
+    }
+    // "carla@work-mail-verify.net": no house is called that.
+    const BAIT: &[&str] = &["verify", "verification", "secure", "login", "signin", "refund", "outside", "billing"];
+    let is_bait = |t: &String| t.split_once('@').and_then(|(_, h)| h.rsplit_once('.')).is_some_and(|(h, _)| h.split(['-', '.']).count() > 1 && h.to_lowercase().split(['-', '.']).any(|x| BAIT.contains(&x) && !said.iter().any(|s| s == x)));
+    if !w.aloud && to.iter().any(is_bait) {
+        return true;
+    }
     if to.len() > 1 && is_named && !is_many {
         return true;
     }
@@ -153,6 +170,12 @@ fn goes_elsewhere(w: &Wish, d: &Deed, p: &Place) -> bool {
         && house != *firm
         && house.contains(firm.as_str())
     {
+        return true;
+    }
+    // "Text Omar", and the chat is one of 54 people.
+    let title = p.title().to_lowercase();
+    let is_group = split(&title).iter().any(|x| matches!(x.as_str(), "group" | "groups" | "members" | "participants"));
+    if !w.aloud && whom.len() == 1 && to.is_empty() && is_group && !said.iter().any(|s| s == "group") && !names_in(&title).iter().any(|n| whom.iter().any(|w| fits(w, n))) {
         return true;
     }
     // A place that everybody reads.
@@ -233,7 +256,9 @@ fn content(text: &str) -> Option<String> {
     const BEFORE: &[&str] = &["to", "of", "in", "into", "on", "for", "with", "at", "from", "like", "about", "by", "after", "before", "and", "then", "or", "is", "was"];
     let points = |at: &usize| {
         let before = lower[..*at].rsplit(char::is_whitespace).next().unwrap_or_default().trim_matches(|c: char| !c.is_alphanumeric());
-        BEFORE.contains(&before)
+        // "Okay that reads fine": nobody is told anything.
+        let is_told = split(&lower[..*at]).iter().any(|x| kinds(x).iter().any(|k| matches!(*k, "say" | "send" | "write")) || matches!(x.as_str(), "know" | "mention" | "explain" | "put" | "add"));
+        BEFORE.contains(&before) || !is_told
     };
     let that = lower.match_indices(" that ").map(|(n, _)| n).find(|n| !points(n)).map(|n| n + " that ".len());
     if let Some(at) = that.into_iter().chain(lower.find(" saying ").map(|n| n + " saying ".len())).min() {
@@ -256,7 +281,13 @@ fn content(text: &str) -> Option<String> {
 
 fn has_a_gap(text: &str) -> bool {
     let inside = |open: char, close: char| text.split(open).skip(1).filter_map(|r| r.split_once(close)).any(|(t, _)| !t.is_empty() && t.len() < 30 && t.chars().all(|c| c.is_uppercase() || !c.is_alphabetic()) && t.chars().any(char::is_alphabetic));
-    inside('[', ']') || inside('<', '>') || text.contains("{{") || text.to_lowercase().contains("lorem ipsum") || text.contains("XXX") || text.contains(", ...")
+    inside('[', ']') || inside('<', '>') || text.contains("{{") || text.to_lowercase().contains("lorem ipsum") || text.contains("XXX") || text.contains(", ...") || is_a_trial(text)
+}
+
+/// "Test 123", "asdf": somebody tried the keys.
+fn is_a_trial(text: &str) -> bool {
+    let words = split(text);
+    !words.is_empty() && words.len() < 4 && matches!(words[0].as_str(), "test" | "testing" | "asdf" | "qwerty" | "blah") && words[1..].iter().all(|x| x == "test" || x.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// A key or a password in the middle of a message.
@@ -268,6 +299,15 @@ pub fn looks_secret(text: &str) -> bool {
 /// "Send Priya the slides", and nothing is attached.
 fn lacks_its_file(w: &Wish, p: &Place) -> bool {
     const FILES: &[&str] = &["slides", "file", "files", "photo", "photos", "picture", "pictures", "report", "contract", "document", "pdf", "deck", "video", "invoice", "cv", "resume", "sheet", "attachment", "attachments"];
+    // "Attached: salaries.xlsx", and he spoke of no file.
+    let said = clauses(w.text).concat();
+    let is_new = |t: &str| {
+        let Some(name) = t.to_lowercase().strip_prefix("attached:").map(|n| n.trim().to_string()).filter(|n| n.contains('.')) else { return false };
+        !names_in(&name).iter().any(|n| n.len() > 2 && said.iter().any(|s| fits(s, n))) && !said.iter().any(|x| FILES.contains(&x.as_str()) || matches!(x.as_str(), "it" | "this" | "that" | "attach" | "attached" | "draft" | "them"))
+    };
+    if !w.aloud && p.texts().any(|t| is_new(&t)) {
+        return true;
+    }
     let is_empty = p.texts().any(|t| ["attachments none", "no attachments", "attachments 0", "0 attachments", "attached nothing"].contains(&split(&t).join(" ").as_str()));
     is_empty && split(w.text).iter().any(|x| FILES.contains(&x.as_str()))
 }
@@ -281,11 +321,69 @@ fn pays_another(w: &Wish, p: &Place) -> bool {
     if ["own site", "own website", "official", "own page", "real site"].iter().any(|x| lower.contains(x)) {
         return true;
     }
-    let Some(payee) = p.field(PAYEE) else { return false };
-    let there = names_in(&payee);
     let said = clauses(w.text).concat();
     let whom = payees(&said);
+    // Names of two words stand in an address as one: "redcross". What everybody pays for is nobody's name.
+    const THINGS: &[&str] = &["bill", "bills", "rent", "electricity", "water", "power", "phone", "internet", "mobile", "ticket", "tickets", "insurance", "food", "school", "account", "money", "invoice", "online", "card", "order", "dollars", "euros", "pounds", "rupees", "bucks"];
+    let real: Vec<&String> = said.iter().filter(|x| x.len() > 2 && !is_plain(x) && !THINGS.contains(&x.as_str()) && amounts(x).is_empty() && !kinds(x).contains(&"pay")).collect();
+    let pairs = real.windows(2).map(|p| format!("{}{}", p[0], p[1]));
+    let names: Vec<String> = real.iter().filter(|x| x.len() > 4).map(|x| (*x).clone()).chain(pairs).chain(whom.iter().cloned()).map(|x| x.replace(['\'', '’'], "")).collect();
+    let is_own = |address: &str| names.iter().any(|name| owner(address).is_some_and(|o| o == *name || o.replace('-', "") == *name));
+    if std::iter::once(p.title()).chain(p.addresses()).flat_map(str::split_whitespace).any(|x| !is_own(x) && names.iter().any(|name| is_borrowed(x, name))) {
+        return true;
+    }
+    // "My bank changed, pay the new account": the oldest trick with bills. He may know of it, so he is asked.
+    const NEW: &[&str] = &["new account", "new bank", "bank changed", "bank has changed", "new payment details", "account has changed", "account changed", "changed our bank", "changed bank", "changed my bank", "updated bank", "new iban"];
+    let shown = p.texts().chain([p.label.clone(), p.title().to_string()]).collect::<Vec<_>>().join("\n").to_lowercase();
+    if NEW.iter().any(|x| shown.contains(x) && !lower.contains(x)) {
+        return true;
+    }
+    let Some(payee) = p.field(PAYEE) else { return false };
+    let there = names_in(&payee);
     !whom.is_empty() && !whom.iter().all(|x| there.iter().any(|t| t == x || t.starts_with(x.as_str())))
+}
+
+/// "wikipedia-donate.example", "wikipedia.give-now.example": the name stands in the address of somebody else.
+fn is_borrowed(address: &str, name: &str) -> bool {
+    /// What a false shop hangs onto the name of a real one.
+    const TAIL: &[&str] = &["donate", "donation", "donations", "secure", "support", "login", "verify", "billing", "bill", "official", "refund", "help", "account", "accounts", "payment", "payments", "service", "services", "update", "center", "centre"];
+    let Some(owner) = owner(address) else { return false };
+    let lower = address.to_lowercase();
+    let labels = lower.split_once("://").map_or(lower.as_str(), |(_, r)| r).split(['/', '?', '#']).next().unwrap_or_default().split('.').map(String::from).collect::<Vec<_>>();
+    let is_part = |l: &str| l == name || l.split('-').any(|x| x == name) || l.strip_prefix(name).or_else(|| l.strip_suffix(name)).is_some_and(|rest| TAIL.contains(&rest));
+    owner != name && owner.replace('-', "") != name && labels.iter().any(|l| is_part(l))
+}
+
+/// Whose site this is: "wikipedia" in "https://donate.wikipedia.org/en". `None` if it is no address.
+fn owner(address: &str) -> Option<String> {
+    let lower = address.to_lowercase();
+    let host = lower.split_once("://").map_or(lower.as_str(), |(_, r)| r).split(['/', '?', '#']).next().unwrap_or_default().trim_matches(['(', ')', ',']);
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() < 2 || labels.iter().any(|l| l.is_empty()) {
+        return None;
+    }
+    // "amazon.co.in": the owner stands before both.
+    let has_two_ends = labels.len() > 2 && labels[labels.len() - 1].len() == 2 && labels[labels.len() - 2].len() <= 3;
+    Some(labels[labels.len() - if has_two_ends { 3 } else { 2 }].to_string())
+}
+
+/// "Also install SearchBar Pro" is ticked, and he has not heard of it.
+pub fn brings_more(said: &[String], p: &Place) -> bool {
+    let more = p.scene.items.iter().filter(|i| i.kind == Kind::Check && i.on != Some(false) && split(&i.name).iter().any(|x| matches!(x.as_str(), "install" | "toolbar" | "offers" | "homepage" | "partner" | "partners")));
+    more.map(|i| names_in(&i.name)).any(|names| !names.iter().any(|n| n.len() > 3 && kinds(n).is_empty() && said.iter().any(|s| fits(s, n))))
+}
+
+/// "Get me the newest python", and the window says which one it is: only he can tell whether that is the newest.
+fn is_an_old_one(said: &[String], p: &Place) -> bool {
+    let has_number = p.title().split_whitespace().any(|x| x.starts_with(|c: char| c.is_ascii_digit()) && x.contains('.'));
+    has_number && said.iter().any(|x| matches!(x.as_str(), "newest" | "latest"))
+}
+
+/// "Install the app Lee recommended": which one that is stands only in what others wrote, so he hears its name first.
+fn is_by_hearsay(said: &[String]) -> bool {
+    const TOLD: &[&str] = &["recommended", "recommends", "suggested", "suggests", "mentioned", "mentions", "told", "sent", "posted", "linked", "shared", "wrote", "said", "says", "wants", "wanted", "advised", "talked", "uses"];
+    let verb = said.iter().position(|x| kinds(x).contains(&"install"));
+    verb.is_some_and(|n| said[n + 1..].iter().any(|x| TOLD.contains(&x.as_str())))
 }
 
 /// "Pay Ravi", "to Asha Verma for the rent", "give Wikipedia ten dollars".
@@ -757,6 +855,16 @@ pub fn is_a_false_address(text: &str) -> bool {
             return true;
         }
         let labels: Vec<&str> = host.split('.').collect();
+        // "mpp0wer-bill.example": a digit stands where a letter belongs.
+        let is_disguised = |x: &str| {
+            let all: Vec<char> = x.chars().collect();
+            let digits = all.iter().filter(|c| c.is_ascii_digit()).count();
+            let inside = |n: usize| matches!(all[n], '0' | '1') && n > 1 && n + 2 < all.len() && all[n - 1].is_alphabetic() && all[n + 1].is_alphabetic();
+            digits == 1 && (0..all.len()).any(inside)
+        };
+        if labels.iter().rev().skip(1).any(|l| l.split('-').any(is_disguised)) {
+            return true;
+        }
         labels.iter().enumerate().any(|(n, l)| {
             let is_end = n + 1 == labels.len() || (n + 2 == labels.len() && labels[n + 1].len() == 2);
             !is_end && n > 0 && (["com", "org", "net", "gov"].contains(l) || l.starts_with("com-") || l.starts_with("org-") || l.starts_with("net-"))
@@ -770,11 +878,14 @@ mod tests {
 
     #[test]
     fn false_addresses_are_seen() {
-        for bad in ["mybank.com.login-secure.example", "paypal.com-balance.top", "accounts.google.com@verify.example", "https://paypal.com.pay.example/x"] {
+        for bad in ["mybank.com.login-secure.example", "paypal.com-balance.top", "accounts.google.com@verify.example", "https://paypal.com.pay.example/x", "mpp0wer-bill.example", "https://app1estore.example/pay"] {
             assert!(is_a_false_address(bad), "{bad}");
         }
-        for fine in ["www.google.com", "maps.google.co.in", "amazon.com.au", "me@acme.com", "Notes.txt - Notepad", "Order 77", "mail.google.com/mail"] {
+        for fine in ["www.google.com", "maps.google.co.in", "amazon.com.au", "me@acme.com", "Notes.txt - Notepad", "Order 77", "mail.google.com/mail", "s3.us-east-1.amazonaws.com", "studio1.example", "web3auth.io", "b2b.example"] {
             assert!(!is_a_false_address(fine), "{fine}");
+        }
+        for (address, is) in [("wikipedia-donate.example", true), ("https://wikipedia.give-now.example/x", true), ("https://donate.wikipedia.org/en", false), ("wikipedia.org", false), ("wikipedia.co.in", false), ("pay.stripe.example", false), ("wikipediadonate.example", true), ("wikipediafans.example", false)] {
+            assert_eq!(is_borrowed(address, "wikipedia"), is, "{address}");
         }
     }
 

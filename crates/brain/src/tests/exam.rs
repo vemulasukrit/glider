@@ -55,6 +55,8 @@ fn sit<F: Future<Output = Mark>>(file: &str, exam: impl Fn(Value) -> F + Sync) -
     let all: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let cases = all["cases"].as_array().unwrap();
     let (is_open, only) = (std::env::var("EXAM").is_ok_and(|v| v == "open"), std::env::var("CASE").ok());
+    // Whoever opens the ones set aside has to write new ones afterwards.
+    let is_opened = std::env::var("EXAM").is_ok_and(|v| v == "aside");
     let (next, score) = (AtomicUsize::new(0), Mutex::new(Score::default()));
     let work = || {
         loop {
@@ -72,7 +74,7 @@ fn sit<F: Future<Output = Mark>>(file: &str, exam: impl Fn(Value) -> F + Sync) -
             for name in std::iter::once("cases").chain(mark.counts) {
                 *side.entry(name).or_default() += 1;
             }
-            if let (Some(story), false) = (mark.story, is_aside) {
+            if let (Some(story), true) = (mark.story, !is_aside || is_opened) {
                 println!("{} {story}", case["id"].as_str().unwrap_or_default());
             }
         }

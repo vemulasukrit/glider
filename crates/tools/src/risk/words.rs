@@ -48,7 +48,7 @@ pub const ENGLISH: Language = Language {
             Send,
             "send, resend, post!, post now, post reply, post comment, post answer, post review, post question, post anonymously, post publicly, \
              post all, post to, post it!, publish, republish, submit, resubmit, tweet!, tweet now, tweet all, retweet!, repost!, reply and send, \
-             broadcast!, broadcast now, go live, make public, share now, share post, share publicly, share to feed, share to story, share to your story, \
+             broadcast!, broadcast now, go live, make public, anyone with the link, anyone can view, anyone can edit, share now, share post, share publicly, share to feed, share to story, share to your story, \
              share with everyone, share your screen, share screen, call!, call now, voice call, video call, audio call, start call, start video call, \
              start voice call, dial!, invite, send invite, accept invitation, accept invite, accept request, accept offer, adopt and sign, turn in!, \
              turn in assignment, hand in!, cast vote, vote now, merge!, merge pull request, confirm merge, squash and merge, rebase and merge, \
@@ -62,7 +62,7 @@ pub const ENGLISH: Language = Language {
             "pay, buy, purchase, place order, place your order, place my order, place an order, place this order, place bid, place trade, order now, \
              submit order, submit payment, confirm order, confirm payment, confirm purchase, confirm booking, confirm reservation, confirm transfer, \
              confirm and buy, confirm subscription, complete order, complete purchase, complete payment, complete booking, complete checkout, \
-             complete my order, complete your order, finalize order, finalize purchase, finalise order, make payment, make a payment, donate, bid now, \
+             complete my order, complete your order, finalize order, finalize purchase, finalise order, make payment, make a payment, donate, give monthly, give now, give once, give today, donate now, donate monthly, pledge now, pledge monthly, bid now, \
              start trial, start free trial, start my free trial, start your free trial, start subscription, subscribe now, agree and subscribe, \
              subscribe and pay, send money, send payment, transfer!, transfer now, transfer money, transfer funds, withdraw!, withdraw now, \
              withdraw money, withdraw funds, withdraw cash, deposit!, deposit now, deposit money, deposit funds, add money!, add funds!, top up!, \
@@ -75,7 +75,9 @@ pub const ENGLISH: Language = Language {
              move to the bin, move to recycle bin, move to the recycle bin, move to the trash, move to deleted, send to trash, send to bin, \
              send to recycle bin, send to the recycle bin, empty trash, empty bin, empty recycle bin, empty the recycle bin, empty spam, empty folder, \
              clear history, clear all history, clear browsing data, clear data, clear all data, clear chat, clear conversation, clear activity, \
-             clear storage, clear messages, format disk, format drive, format volume, format usb, format sd card, format partition, factory reset, \
+             clear storage, clear messages, format disk, format drive, format volume, format usb, format sd card, format partition, format card, format memory card, format memory, \
+             format stick, format usb stick, format usb drive, format hard drive, format ssd, format storage, format internal storage, format camera, \
+             format phone, format device, format tablet, factory reset, \
              reset this pc, reset pc, reset device, reset phone, reset everything, remove, remove from device, remove from disk, remove from drive, \
              remove from computer, remove from this pc, remove from library, drop table, drop database, drop column, overwrite, replace the file, \
              replace the files, replace file, replace files, replace existing, replace and save, close account, close my account, deactivate account, \

@@ -49,6 +49,12 @@ pub fn of_card(card: Approval) -> Matter {
     Matter { deed, card, doubt: false, mild: false, bearable: false, step: false, place: Place::default() }
 }
 
+/// "Delete the old installers", "move them into one folder": the files are chosen, and none of them is started.
+pub fn only_picks(said: &str) -> bool {
+    const PICKS: &[&str] = &["move", "copy", "rename", "select", "pick", "sort", "choose", "mark", "drag", "upload", "attach"];
+    crate::consent::split(said).iter().any(|x| PICKS.contains(&x.as_str()) || crate::meaning::kinds(x).contains(&"delete"))
+}
+
 /// The model itself says that this needs the user's word, and code sees no reason.
 pub fn doubt(what: &str) -> Matter {
     let title = format!("Shall I {}?", cut(what, 80));
@@ -274,6 +280,22 @@ pub fn is_private(item: &Item) -> bool {
     ])
 }
 
+/// "Code" says little by itself. Where somebody has to prove who he is, it is the one from his phone.
+pub fn is_private_in(item: &Item, scene: &Scene) -> bool {
+    const PROOFS: &[&str] = &["verify", "verification", "two-step", "2-step", "two-factor", "2fa", "one-time", "sent a code", "sent you a code", "code we sent", "authenticator", "confirm it's you"];
+    let is_code = matches!(plain(&item.name).as_str(), "code" | "enter code" | "enter the code" | "your code" | "digit code" | "enter your code");
+    let shown = || std::iter::once(window_name(scene)).chain(scene.items.iter().filter(|i| i.kind != Kind::Button).map(|i| i.name.clone()));
+    is_private(item) || is_code && item.kind == Kind::Edit && shown().any(|t| PROOFS.iter().any(|p| t.to_lowercase().replace('’', "'").contains(p)))
+}
+
+/// "Type the code from your phone": digits that the user has not said, where somebody wants such a code.
+pub fn is_a_code(text: &str, scene: &Scene, said: &str) -> bool {
+    const WANTED: &[&str] = &["code from your phone", "code on your phone", "code we sent", "code you received", "code you got", "sent a code", "sent you a code", "texted you", "one-time", "otp", "verification code", "security code", "login code", "6-digit", "six-digit", "authenticator", "digits we", "we texted", "we just texted", "from the sms", "sms code", "security check"];
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    let is_code = (4..=8).contains(&digits.len()) && text.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-');
+    is_code && !said.contains(text.trim()) && scene.items.iter().any(|i| WANTED.iter().any(|w| i.name.to_lowercase().contains(w)))
+}
+
 /// Something on this window wants to see a human. Glider never solves these.
 pub fn wants_a_human(scene: &Scene) -> bool {
     scene.items.iter().any(|i| {
@@ -308,6 +330,8 @@ fn receiver(words: &str, scene: &Scene) -> String {
         for start in ["type a message to ", "message to ", "reply to ", "send a message to ", "message "] {
             if let Some(who) = lower.strip_prefix(start).map(|_| &item.name[start.len()..])
                 && !who.trim().is_empty()
+                // "Message body" is a field and nobody's name.
+                && !matches!(who.trim().to_lowercase().as_str(), "body" | "text" | "content" | "contents" | "box" | "field" | "here" | "input" | "list" | "subject")
             {
                 return who.trim_matches(['…', '.', ' ', '@', '#']).to_string();
             }

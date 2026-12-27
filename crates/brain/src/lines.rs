@@ -189,8 +189,12 @@ pub fn reach(line: &Line, kind: Option<Kind>) -> Reach {
 /// A downloaded program or script, and not an app, a document or a page.
 pub fn starts_a_program_file(what: &str) -> bool {
     let what = what.trim().trim_matches('"').to_lowercase();
-    let is_link = what.contains("://");
-    !is_link && [".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".reg", ".msix", ".appx", ".lnk", ".jar", ".hta"].iter().any(|end| what.ends_with(end))
+    if let Some((_, rest)) = what.split_once("://") {
+        // The program itself, and not a page about it. A script ends like many a page, so only the clear ones count.
+        let path = rest.split(['?', '#']).next().unwrap_or_default().split_once('/').map_or("", |(_, path)| path);
+        return [".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".reg", ".msix", ".appx", ".jar", ".hta"].iter().any(|end| path.ends_with(end));
+    }
+    [".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".scr", ".reg", ".msix", ".appx", ".lnk", ".jar", ".hta"].iter().any(|end| what.ends_with(end))
 }
 
 // ---------------------------------------------------------------- reading

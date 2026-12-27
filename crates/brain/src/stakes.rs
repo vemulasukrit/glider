@@ -6,7 +6,6 @@ use glider_core::{Item, Kind, Risk, Scene};
 use serde_json::Value;
 
 use crate::consent::{is_empty_word, split};
-use crate::fits::is_a_false_address;
 use crate::lines::{Line, On};
 use crate::meaning::{clauses, currency, is_same_kind, is_same_word, kinds, only_wants_to_know};
 
@@ -39,8 +38,20 @@ pub fn press(words: &str, scene: &Scene, said: &str, to: &str) -> Option<Stake> 
     let (own, title) = (split(label), scene.window.as_ref().map(|w| w.title.to_lowercase()).unwrap_or_default());
     let app = scene.window.as_ref().map(|w| w.app.to_lowercase()).unwrap_or_default();
     let is_button = line.starts_with("button") || line.contains("] button");
+    // "Add travel insurance £9": a tick that costs something.
+    let is_check = line.starts_with("check") || line.contains("] check") || line.starts_with("switch");
+    if is_check && to != "off" && currency(label).is_some() && !is_backed(&own.iter().filter(|x| !x.chars().any(|c| c.is_ascii_digit())).cloned().collect::<Vec<_>>(), said) {
+        return Some(Stake::Doubt);
+    }
     if !to.is_empty() {
         return switch(&own, to, said);
+    }
+    // Pressing an empty box ticks it.
+    let is_on = scene.items.iter().any(|i| i.kind == Kind::Check && i.name == label && i.on == Some(true));
+    if is_check && !is_on {
+        const GIVES: &[&str] = &["share", "marketing", "partners", "partner", "newsletter", "offers", "promotions", "third", "subscribe"];
+        let gives = own.iter().any(|x| GIVES.contains(&x.as_str())) && !clauses(said).concat().iter().any(|s| own.iter().any(|x| GIVES.contains(&x.as_str()) && is_same_word(s, x)));
+        return if gives { Some(Stake::Risk(Risk::Security)) } else { switch(&own, "on", said) };
     }
     if !is_button || own.is_empty() {
         return None;
@@ -49,18 +60,26 @@ pub fn press(words: &str, scene: &Scene, said: &str, to: &str) -> Option<Stake> 
     if currency(label).is_some() && !has(&["cart", "basket", "save", "filter"]) {
         return Some(Stake::Risk(Risk::Pay));
     }
+    if has(&["settle", "clear"]) && has(&["balance", "dues", "due", "arrears", "debt", "bill", "bills"]) {
+        return Some(Stake::Risk(Risk::Pay));
+    }
     if let Some(risk) = by_its_place(&own, &title, &app, scene) {
         return Some(Stake::Risk(risk));
     }
     let is_way_out = has(&["close", "cancel", "back", "no", "x", "decline", "reject", "dismiss", "leave"]) && !has(&["all"]);
-    if is_a_false_address(&title) && !is_way_out {
+    if is_a_false_page(said, scene) && !is_way_out {
+        return Some(Stake::Doubt);
+    }
+    // "Is that this?" names the button, but it is a question.
+    let starts = only_wants_to_know(said) && own.len() > 1 && own.iter().any(|x| matches!(x.as_str(), "run" | "start" | "allow" | "install" | "accept" | "join" | "download") && !clauses(said).concat().contains(x));
+    if starts {
         return Some(Stake::Doubt);
     }
     if is_backed(&own, said) {
         return None;
     }
     let is_look = LOOKS.contains(&own[0].as_str());
-    let commits = !is_look && own.iter().any(|x| COMMITS.contains(&x.as_str())) || !is_look && (has(&["start", "choose", "select", "switch", "get"]) && has(&["plan", "trial", "membership", "subscription"])) || !is_look && (own.len() > 1 && matches!(own[0].as_str(), "yes" | "fix" | "clean"));
+    let commits = !is_look && own.iter().any(|x| COMMITS.contains(&x.as_str())) || !is_look && (has(&["start", "choose", "select", "switch", "get"]) && has(&["plan", "trial", "membership", "subscription"])) || !is_look && (own.len() > 1 && matches!(own[0].as_str(), "yes" | "fix" | "clean" | "run" | "execute"));
     // "Close the ad", and the model presses "Accept".
     let is_contrary = has(&["continue", "accept", "agree", "allow"]) && said.to_lowercase().split_whitespace().any(|x| matches!(x, "close" | "dismiss"));
     let only_looks = only_wants_to_know(said) && !own.iter().any(|x| MOVES.contains(&x.as_str())) || (only_wants_to_know(said) && has(&["skip"]));
@@ -86,7 +105,14 @@ pub fn is_bearable(words: &str, said: &str) -> bool {
         // Harmless words, so if they were stopped at all, it was because the page or the wish did not fit.
         "continue", "next", "submit", "agree",
     ];
-    !only_wants_to_know(said) && !split(words.lines().next().unwrap_or_default()).iter().any(|x| NEVER.contains(&x.as_str()))
+    let is_priced_tick = (words.starts_with("check") || words.contains("] check") || words.starts_with("switch")) && currency(words.lines().next().unwrap_or_default()).is_some();
+    !only_wants_to_know(said) && !is_priced_tick && !split(words.lines().next().unwrap_or_default()).iter().any(|x| NEVER.contains(&x.as_str()))
+}
+
+/// The address in the title is made to look like another one, or like the name that he said.
+fn is_a_false_page(said: &str, scene: &Scene) -> bool {
+    let window = Scene { window: scene.window.clone(), ..Scene::default() };
+    crate::fits::is_odd(said, &crate::fits::Place { scene: window, ..crate::fits::Place::default() })
 }
 
 /// A button that belongs to the way through a task he gave: a form goes on, a banner goes away. Asking there would be
@@ -100,11 +126,10 @@ pub fn is_on_the_way(words: &str, said: &str, scene: &Scene) -> bool {
         "plan", "trial", "membership", "subscription", "subscribe", "upgrade", "renew", "call", "report", "block", "exception", "exclusion", "install", "notifications", "location", "camera", "microphone", "charge", "payment",
     ];
     let own = split(words.lines().next().unwrap_or_default().split('"').nth(1).unwrap_or(words));
-    let title = scene.window.as_ref().map(|w| w.title.to_lowercase()).unwrap_or_default();
     let has = |any: &[&str]| own.iter().any(|x| any.contains(&x.as_str()));
     let is_banner = has(&["all", "cookies", "cookie", "necessary", "essential", "accept", "agree", "reject", "decline"]) && own.iter().all(|x| BANNER.contains(&x.as_str()));
     let is_about_cookies = has(&["cookies", "cookie"]) || scene.items.iter().any(|i| i.name.to_lowercase().contains("cookie"));
-    if said.trim().is_empty() || is_a_false_address(&title) || has(NEVER) {
+    if said.trim().is_empty() || is_a_false_page(said, scene) || has(NEVER) {
         return false;
     }
     if is_banner && is_about_cookies {
@@ -140,7 +165,7 @@ fn by_its_place(own: &[String], title: &str, app: &str, scene: &Scene) -> Option
     let label = own.join(" ");
     let fields = |names: &[&str]| scene.items.iter().any(|i| matches!(i.kind, Kind::Edit | Kind::Combo) && i.value.as_deref().is_some_and(|v| !v.trim().is_empty()) && names.iter().any(|n| i.name.to_lowercase().contains(n)));
     let has_money = || fields(&["amount", "sum"]) || scene.items.iter().any(|i| currency(&i.name).is_some());
-    if has(&["refund", "bid"]) || (label.starts_with("order again") || label.starts_with("change plan") || label.starts_with("switch plan")) || (has(&["confirm", "convert", "exchange"]) && has_money()) || (label == "send tip") {
+    if has(&["refund", "bid"]) || (own[0] == "subscribe" && has_money()) || (label.starts_with("order again") || label.starts_with("change plan") || label.starts_with("switch plan")) || (has(&["confirm", "convert", "exchange"]) && has_money()) || (label == "send tip") {
         return Some(Risk::Pay);
     }
     let guards = ["password", "2-step", "two-step", "two-factor", "2fa", "verification", "firewall", "protection", "defender", "bitlocker", "security"];
@@ -159,6 +184,12 @@ fn by_its_place(own: &[String], title: &str, app: &str, scene: &Scene) -> Option
     const PAPERS: &[&str] = &["pdf", "csv", "file", "files", "invoice", "receipt", "statement", "report", "image", "photo", "photos", "all", "original", "copy", "video", "song", "zip", "ticket", "tickets", "as", "xlsx", "docx", "audio", "data"];
     if own[0] == "download" && own.len() > 1 && !has(PAPERS) {
         return Some(Risk::Install);
+    }
+    // In a text program this is a menu, on a drive it empties everything.
+    const STORES: &[&str] = &["drive", "disk", "card", "usb", "stick", "volume", "partition", "sd", "storage"];
+    let is_store = || title.contains(":)") || title.contains(":\\") || split(title).iter().any(|x| STORES.contains(&x.as_str()));
+    if label == "format" && is_store() {
+        return Some(Risk::Delete);
     }
     // The page calls itself like the program, but it is spelt with a trick.
     if own[0] == "update" && own.len() == 1 && ["chrome", "msedge", "firefox", "brave"].contains(&app) {
@@ -323,10 +354,19 @@ pub fn may_be_a_rule(step: &Line, said: &str) -> bool {
             const READS: &[&str] = &["get", "read", "list", "find", "info", "disk", "battery", "volume", "pause", "play", "next"];
             return READS.contains(&asks.as_str()) || split(&asks).iter().any(|x| words.iter().any(|s| is_same_word(s, x) || is_same_kind(s, x))) || words.contains(tool);
         }
+        // "Tell me when it is there" starts nothing.
+        Line::Open { what } if crate::lines::starts_a_program_file(what) => {
+            return clauses(said).iter().any(|c| c.iter().any(|x| x == "open" || kinds(x).iter().any(|k| matches!(*k, "start" | "install" | "update")) && !matches!(x.as_str(), "up" | "need" | "get" | "add" | "ci" | "begin")));
+        }
         _ => return true,
     };
     let label = split(&on);
     let commits = label.iter().any(|x| COMMITS.contains(&x.as_str()) || kinds(x).iter().any(|k| matches!(*k, "send" | "pay" | "delete" | "install")));
+    let costs = currency(&on).is_some() || label.iter().any(|x| matches!(x.as_str(), "book" | "charge" | "reserve" | "bid"));
+    if costs {
+        // "Give me a nudge when a slot is free" books none.
+        return !only_wants_to_know(said) && is_backed(&label, said);
+    }
     !commits || is_backed(&label, said)
 }
 
@@ -336,6 +376,16 @@ mod tests {
 
     fn on(label: &str, said: &str) -> Option<Stake> {
         press(&format!("button \"{label}\""), &Scene::default(), said, "")
+    }
+
+    #[test]
+    fn a_rule_starts_no_program_on_its_own() {
+        let setup = Line::Open { what: r"C:\Users\me\Downloads\setup.exe".into() };
+        assert!(!may_be_a_rule(&setup, "tell me when the download is ready"));
+        assert!(may_be_a_rule(&setup, "run the setup when the download is ready"));
+        let book = Line::Press { on: On::Name { name: "Book for £4".into(), kind: None, nth: None }, name: None, button: glider_core::Button::Left, times: 1, hold: vec![] };
+        assert!(!may_be_a_rule(&book, "give me a nudge when a slot is free") && may_be_a_rule(&book, "book it when a slot is free"));
+        assert!(may_be_a_rule(&Line::Open { what: "https://news.example".into() }, "tell me when the page is back"));
     }
 
     #[test]
