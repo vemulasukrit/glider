@@ -485,7 +485,10 @@ impl Everything {
         }
         // The model has planned this step before the last one showed what it did, so another way to the same
         // thing would do it twice.
-        if what.exact.sort == Sort::Doing && what.class != Class::Plain && is_wished(task, s.scene) == Some(true) && came_late(task, s.scene, &self.restless, t) == Some(Verdict::Worked) {
+        // A control that was not there before is the next step, and no second way.
+        let is_next = || target.is_some_and(|i| task.seen.as_ref().is_some_and(|seen| !seen.items.iter().any(|old| old.kind == i.kind && old.name == i.name)));
+        let may_repeat = what.class != Class::Plain || s.reach == Reach::Lasting && !is_next();
+        if what.exact.sort == Sort::Doing && may_repeat && is_wished(task, s.scene) == Some(true) && came_late(task, s.scene, &self.restless, t) == Some(Verdict::Worked) {
             return Gate::No(worked_late(task));
         }
         task.book.clock(t.wall, t.run);

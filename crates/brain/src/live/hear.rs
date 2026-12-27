@@ -817,6 +817,7 @@ impl Live {
             refused_done: false,
             last: None,
             failed_on: None,
+            awaited: None,
             untouched: true,
             told: String::new(),
             answered: false,

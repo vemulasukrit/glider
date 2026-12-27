@@ -123,6 +123,8 @@ pub struct Before {
     pub goal: u64,
     /// Whoever wrote the line can still say what is at a bare place in it.
     pub may_ask_name: bool,
+    /// What the last step should have brought had not come when the model was told.
+    pub is_late: bool,
     /// A step of a loop: it is no news for the memory, and nobody has to follow the pointer.
     pub looped: bool,
     /// The app asks for no permission right now.
@@ -255,6 +257,17 @@ pub struct Report {
     pub ms: u32,
 }
 
+impl Ready {
+    /// Would this press a control, or a key, that was there already when the model saw this list?
+    pub fn was_there(&self, shown: &Scene) -> bool {
+        let item = self.found.as_ref().and_then(|f| f.item.as_ref());
+        item.is_none_or(|i| shown.items.iter().any(|old| old.kind == i.kind && old.name == i.name))
+    }
+    pub fn scene(&self) -> &Scene {
+        &self.view.scene
+    }
+}
+
 impl Report {
     pub fn seen(seen: Seen, note: impl Into<String>) -> Report {
         Report { seen: Some(seen), note: note.into(), ..Report::default() }
@@ -322,6 +335,10 @@ impl Runner {
     /// Finds everything the line is about, and sends the pointer there.
     pub async fn prepare(&self, line: &Line, mut before: Before) -> Result<Ready, Report> {
         let on = target(line);
+        // Something was late, so an older list does not tell whether it has come by now.
+        if before.is_late && matches!(line, Line::Press { .. } | Line::Key { .. }) {
+            self.refresh(&mut before.view).await;
+        }
         let found = match on {
             Some(on) => Some(before.view.find_soon(&self.body, on).await.map_err(|why| Report { sign: Some(Sign::TargetMissing), ..Report::failed(why) })?),
             None => None,

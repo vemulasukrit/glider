@@ -521,6 +521,17 @@ async fn a_slow_button_is_not_done_again_in_another_way() {
         }
         assert!(matches!(gate(&room, &key, "key ctrl+n", &full), Gate::Go { .. }), "said once");
     }
+    // The button of the next page was not there before: that is the next step, and it is not held up.
+    let room = Room::new();
+    room.say(1, "add one row and save it");
+    let empty = scene("0 rows");
+    let mut full = scene("Row added");
+    full.items.iter_mut().filter(|i| i.id == 1).for_each(|i| i.name = "Save".into());
+    let Gate::Go { step, .. } = gate(&room, &press, "press button \"Add row\"", &empty) else { panic!("the first press") };
+    let tried = Tried { goal: 1, line: "press button \"Add row\"".into(), app: "ledger".into(), reach: Reach::Lasting, seen: Seen::CannotTell, note: String::new(), at: 0.0 };
+    room.keeper.saw(&After { step, tried: &tried, scene: &empty, how: How::Direct, blocked: None, error: "", wanted: Some((&cond, false, false)), pixels: None, user: false, ms: 5 });
+    let save = glider_brain::lines::read_line("press \"Save\"").unwrap();
+    assert!(matches!(gate(&room, &save, "press button \"Save\"", &full), Gate::Go { .. }), "the next step");
 }
 
 /// A script that failed is no open end once its file was made in another way, whatever the script looked like.

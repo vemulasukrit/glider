@@ -535,6 +535,15 @@ fn a_circle_is_stopped_and_honest_work_is_not() {
     }
 }
 
+/// The same error after every edit: the edits do not help, so it has to stop and think.
+#[test]
+fn a_build_with_the_same_error_after_each_edit_rests() {
+    let build = shell("cargo build");
+    let mut s = Stage::new(form());
+    let rounds = (0..40).take_while(|n| s.step(&format!("use files {{\"do\":\"edit\",\"path\":\"D:\\\\a.rs\",\"text\":\"{n}\"}}"), Does::Done) && s.step(&build, Does::Fails("error: expected `;`"))).count();
+    assert!((3..=12).contains(&rounds), "{rounds} rounds");
+}
+
 /// The usual way to work on a program: the build fails after most of the changes, each time with something else.
 #[test]
 fn a_build_that_fails_after_each_edit_may_go_on() {

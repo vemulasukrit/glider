@@ -246,3 +246,43 @@ async fn a_lasting_step_that_comes_late_asks_as_well() {
     s.wait(20_000).await;
     assert!(!s.was_sent() && s.face.has("Shall I go on?"), "{:?}", s.face.log());
 }
+
+/// The button works, only later than the model waits for it. Its next line was written before the row came.
+#[tokio::test(start_paused = true)]
+async fn a_slow_button_is_not_pressed_a_second_time() {
+    let again = Turn { wait_ms: 1500, ..Turn::says("press \"Attach\"\nexpect text \"Row added\"") };
+    let s = stage_with(mail(), vec![Turn::says("press \"Attach\"\nexpect text \"Row added\""), again, Turn::says("done \"Added\"")], Vec::new());
+    s.say("add one row");
+    s.until("the second question", |s| s.told().len() == 2).await;
+    s.wait(500).await;
+    s.desk.change(|scene| scene.items.push(item(90, Kind::Text, "Row added")));
+    s.over().await;
+    assert_eq!(s.done(), ["press Attach"], "{}", s.told().join("\n---\n"));
+}
+
+/// It has seen that the row is there and wants another one: that is its choice.
+#[tokio::test(start_paused = true)]
+async fn a_second_press_on_purpose_is_one() {
+    let first = "press \"Attach\"\nexpect text \"Row added\"";
+    let s = stage_with(mail(), vec![Turn::says(first), Turn { wait_ms: 1500, ..Turn::says("press \"Attach\"") }, Turn::says("press \"Attach\"\ndone \"Two\"")], Vec::new());
+    s.say("add two rows");
+    s.until("the second question", |s| s.told().len() == 2).await;
+    s.wait(500).await;
+    s.desk.change(|scene| scene.items.push(item(90, Kind::Text, "Row added")));
+    s.over().await;
+    assert_eq!(s.done(), ["press Attach", "press Attach"], "{}", s.told().join("\n---\n"));
+    assert!(s.told()[2].contains("did work, only later"), "{}", s.told()[2]);
+}
+
+/// The button of the next page was not there before, so nothing is done twice.
+#[tokio::test(start_paused = true)]
+async fn the_next_step_after_a_slow_button_is_not_held_up() {
+    let first = "press \"Attach\"\nexpect text \"Row added\"";
+    let s = stage_with(mail(), vec![Turn::says(first), Turn { wait_ms: 1500, ..Turn::says("press \"Next page\"\ndone \"ok\"") }], Vec::new());
+    s.say("add a row and go on");
+    s.until("the second question", |s| s.told().len() == 2).await;
+    s.wait(500).await;
+    s.desk.change(|scene| scene.items.extend([item(90, Kind::Text, "Row added"), item(91, Kind::Button, "Next page")]));
+    s.over().await;
+    assert_eq!(s.done(), ["press Attach", "press Next page"], "{}", s.told().join("\n---\n"));
+}

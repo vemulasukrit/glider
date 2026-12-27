@@ -276,6 +276,8 @@ struct Task {
     last: Option<(String, Seen)>,
     /// How the screen looked when a step last failed. None = something is different since.
     failed_on: Option<Arc<Scene>>,
+    /// What the last step should have brought and had not yet, when the model was told. With the name of that step.
+    awaited: Option<(String, Cond)>,
     /// Glider changed nothing since the user last spoke.
     untouched: bool,
     /// It began with the first part of a sentence. No model is asked before there is more of it.

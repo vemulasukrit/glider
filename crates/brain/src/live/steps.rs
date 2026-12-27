@@ -373,6 +373,7 @@ impl Live {
             // Nobody writes the line of a rule again.
             may_ask_name: !matches!(from, From::Rule { .. }) && self.asked_name != Some(goal),
             looped: false,
+            is_late: task.is_some_and(|t| t.awaited.is_some()),
             free: self.free.load(std::sync::atomic::Ordering::Relaxed),
         };
         let (runner, line, id) = (self.runner.clone(), step.job.line.clone(), step.id);
@@ -413,6 +414,10 @@ impl Live {
         step.ticket = ready.ticket.unwrap_or_default();
         step.is_grave = ready.matter.is_some();
         let from = step.job.from.clone();
+        if let Some(why) = self.came_late(&ready) {
+            let (name, app, reach) = (ready.name, ready.app, ready.reach);
+            return self.over(name, app, reach, Report { kept_out: true, ..Report::seen(Seen::Failed, why) });
+        }
         if let Some(why) = self.known_dead_end(&ready) {
             let (name, app, reach) = (ready.name, ready.app, ready.reach);
             return self.over(name, app, reach, Report { sign: Some(Sign::SameStepAgain), ..Report::seen(Seen::Failed, why) });
@@ -473,6 +478,17 @@ impl Live {
         }
         self.sent_on_time.push((*goal, deed.about.clone(), now));
         true
+    }
+
+    /// A slow button: the model was told that nothing had come, and wrote this line. Now it is there, so to press once
+    /// more would do it twice. Said once, then the model has seen it and may do as it likes.
+    fn came_late(&mut self, ready: &Ready) -> Option<String> {
+        let line = &self.step.as_ref()?.job.line;
+        let is_press = matches!(line, Line::Press { .. } | Line::Key { .. }) && ready.reach == Reach::Lasting && self.step.as_ref()?.job.from == From::Model;
+        let shown = self.convo.as_ref()?.shown.as_ref()?;
+        let task = self.task.as_mut().filter(|_| is_press)?;
+        let (did, cond) = task.awaited.take_if(|(_, cond)| !was_true(cond, shown, None) && was_true(cond, ready.scene(), None) && ready.was_there(shown))?;
+        Some(format!("not done: {did} did work, only later, {cond} is true now. Go on from there"))
     }
 
     /// The same step in the same place just failed, and nothing is different now.
@@ -722,6 +738,11 @@ impl Live {
             {
                 let before = was_true(cond, &untold.before, None);
                 untold.wanted = Some((cond.clone(), before, report.is_good()));
+            }
+            if let (Line::Expect { cond }, Some(Sign::ExpectFailed), Some(task)) = (&waiting.step.job.line, report.sign, &mut self.task)
+                && let Some(last) = task.tried.last().filter(|t| t.reach == Reach::Lasting && !matches!(t.seen, Seen::Failed | Seen::Refused))
+            {
+                task.awaited = Some((last.line.clone(), cond.clone()));
             }
             self.settle_wait(&waiting.step.job.from, line, report);
             return self.pump();
@@ -991,6 +1012,7 @@ impl Live {
                 task.failed_on = Some(self.scene.clone());
             }
             if reach > Reach::Harmless && !matches!(seen, Seen::Failed | Seen::Refused) {
+                task.awaited = None;
                 task.untouched = false;
             }
             task.tried.push(tried);

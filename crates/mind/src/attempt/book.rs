@@ -974,7 +974,8 @@ impl Book {
         let is_lift = !act.run.is_empty() && self.here(act, &a.what) == 0 && !act.run.iter().any(|f| f.need == Need::Wording) && nature(&a.need) != Nature::Passing && matches!(a.verdict, Verdict::NoEffect | Verdict::Failed);
         let error = error_print(&a.error);
         // The state of a tool's world is not seen, so another error is the only sign that something is different.
-        let is_other_error = act.route == Route::Shell && act.run.iter().all(|f| f.error != error);
+        // Errors come back while a program is being mended, so only the one just before counts.
+        let is_other_error = act.route == Route::Shell && act.run.last().is_some_and(|f| f.error != error);
         let is_other_text = a.what.exact.text != 0 && act.run.iter().all(|f| f.text != a.what.exact.text);
         let fail = Fail { before: a.what.before, text: a.what.exact.text, verdict: a.verdict, need: a.need.clone(), off: a.off, at: a.at, n, waited: false, missing: false, error };
         let Some(act) = self.acts.get_mut(&key) else { return Vec::new() };

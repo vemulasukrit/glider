@@ -536,3 +536,32 @@ async fn a_way_back_that_is_gone_goes_to_the_model() {
     let told = s.told();
     assert!(told.len() == 2 && told[1].contains("should be taken back"), "{told:?} {:?}", s.done());
 }
+
+/// A file is changed, and the program does not build yet.
+struct Workshop(Mutex<u32>);
+
+#[async_trait::async_trait]
+impl Deck for Workshop {
+    fn tools(&self) -> Vec<Tool> {
+        ["mend", "build"].map(|name| Tool { name: name.into(), about: "Works on a program.".into(), schema: serde_json::json!({"type": "object"}) }).to_vec()
+    }
+    async fn call(&self, name: &str, _: serde_json::Value, _: &Stop) -> CallResult {
+        const ERRORS: [&str; 3] = ["expected `;`", "mismatched types", "cannot borrow `x`"];
+        let mut built = self.0.lock().unwrap();
+        *built += u32::from(name == "build");
+        let failed = name == "build" && *built < 40;
+        CallResult { text: if failed { format!("error: {}", ERRORS[*built as usize % 3]) } else { "ok".into() }, failed, ..CallResult::default() }
+    }
+}
+
+/// The usual way to work on a program: it fails forty times, each time after another change.
+#[tokio::test(start_paused = true)]
+async fn a_build_that_fails_after_each_change_may_go_on() {
+    let shop = Arc::new(Workshop(Mutex::new(0)));
+    let turns = (0..40).map(|n| Turn::says(format!("use mend {{\"line\":{n}}}\nuse build {{}}{}", if n == 39 { "\ndone \"It builds\"" } else { "" }))).collect();
+    let s = stage_with(mail(), turns, vec![shop.clone()]);
+    s.say("make the program build");
+    s.wait(600_000).await;
+    assert_eq!(*shop.0.lock().unwrap(), 40, "{:?}\n{}", s.face.log(), s.told().last().unwrap());
+    assert!(!s.told().iter().any(|t| t.contains("left out")));
+}
