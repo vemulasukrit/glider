@@ -2,6 +2,9 @@
 <h1 align="center">Glider</h1>
 <p align="center">Talk to Claude and it uses your Windows PC for you.<br>An add-on for the Claude desktop app, created by <a href="https://github.com/vemulasukrit">Sukrit Kumar Vemula</a>.</p>
 
+<p align="center"><a href="https://youtu.be/xpDDzfS6cUI"><img src="docs/film.jpg" width="820" alt="Watch the Glider launch film on YouTube"></a></p>
+<p align="center"><sub><a href="https://youtu.be/xpDDzfS6cUI">Watch the launch film</a> (1 minute, on YouTube). It was made with AI, and its screens were recreated for the film.</sub></p>
+
 ![Glider is the white cursor in Claude's message box](docs/button.png)
 
 Glider puts a white cursor into Claude's message box. Press it and talk. It sees your screen, moves its own pointer, clicks, types and draws, and it starts while you are still speaking.
@@ -16,7 +19,7 @@ Glider puts a white cursor into Claude's message box. Press it and talk. It sees
 
 ![It asks and it points](docs/pointing.png)
 
-<sub>The first picture is the real Claude app. The others are drawn by Glider itself over pretend windows.</sub>
+<sub>The picture of the message box is the real Claude app. The two after it are drawn by Glider itself over pretend windows.</sub>
 
 ## Install
 
