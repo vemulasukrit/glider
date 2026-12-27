@@ -122,9 +122,14 @@ fn go(program: &str, calls: &UnboundedSender<Call>, grip: &Grip) -> Result<Value
         let mut context = null_mut();
         let result = if is_stopped || (e.context)(runtime, &mut context) != OK || (e.enter)(context) != OK { Err("stopped".into()) } else { e.work(program, calls) };
         (e.enter)(null_mut());
-        grip.0.lock().unwrap_or_else(PoisonError::into_inner).0 = 0;
+        let was_stopped = {
+            let mut held = grip.0.lock().unwrap_or_else(PoisonError::into_inner);
+            held.0 = 0;
+            held.1
+        };
         (e.dispose)(runtime);
-        result
+        // Between two of its steps the engine names a stop in another way than in the middle of one.
+        if was_stopped && result.is_err() { Err("stopped".into()) } else { result }
     }
 }
 
@@ -282,5 +287,18 @@ mod tests {
         // Without the stop it would run for ever. A busy build machine may need some seconds.
         assert!(began.elapsed() < Duration::from_secs(30));
         grip.stop();
+    }
+
+    #[test]
+    fn a_stop_while_it_starts_is_a_stop_too() {
+        // From before the engine is there until the program runs.
+        for n in 0..120 {
+            let (grip, calls) = (Grip::default(), unbounded_channel().0);
+            let its = grip.clone();
+            let thread = std::thread::spawn(move || run("for(;;){}", calls, &its));
+            std::thread::sleep(Duration::from_micros(n * 50));
+            grip.stop();
+            assert_eq!(thread.join().unwrap(), Err("stopped".into()), "after {} us", n * 50);
+        }
     }
 }
