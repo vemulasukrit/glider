@@ -1,0 +1,150 @@
+idle | me | - | open the thing I was watching last night
+idle | other | - | bhai did you eat or should I order something
+idle | me | - | ugh why is this screen so bright, my eyes are paining
+idle | other | - | haan mummy I had food, yes properly, rice and dal
+idle | me | - | what time is my exam tomorrow, check the mail na
+idle | other | - | close the door yaar the mosquitoes are coming in
+idle | either | - | I should really start studying
+idle | me | - | play something chill, anything, I don't care
+idle | other | - | Kohli was never out man, look at the replay
+idle | me | - | um can you, can you find that pdf sir sent on Monday
+idle | other | - | send me the notes later bro I'm going to sleep
+idle | me | - | laptop is so slow today, do something about it
+idle | other | - | so in today's video we are going to build a REST API from scratch
+idle | me | - | Glider what's the weather like in Pune right now
+idle | either | - | turn it down a bit
+idle | me | - | remind me to pay the hostel fee on thirtieth
+idle | other | - | no no I'm not coming this weekend, I have submissions
+idle | me | - | I can't hear anything, is the volume even on
+idle | other | - | yeah I know
+idle | either | - | what was that guy's name again, the one from the placement talk
+idle | me | - | take a screenshot of this before it disappears
+idle | other | - | pass me the charger na, mine's on your bed
+idle | me | - | how much battery do I have left
+idle | other | - | maggi banayega kya, there's only two packets left
+idle | me | - | search for cheap flights to Jaipur in January
+idle | other | - | and that my friends is why compound interest is the eighth wonder of the world
+idle | other | - | hello, hello, can you hear me now, the network here is bakwas
+idle | me | - | make the text bigger, I can't read this, it's too tiny
+idle | either | - | it's so hot in here
+idle | other | - | I think I'm gonna fail DBMS, I'm not even joking
+idle | me | - | dark mode karo, this white is killing me
+idle | other | - | Rahul open the window na
+idle | me | - | did anyone mail me about the internship
+idle | other | - | arre wait wait, that's my towel
+idle | me | - | shut all these tabs except the YouTube one
+idle | other | - | smash that like button and don't forget to subscribe
+idle | either | - | leave it, it's fine
+idle | other | - | bro what did you get in the maths internal, don't lie
+idle | other | - | papa the fees receipt I'll send on WhatsApp okay
+idle | me | - | set a timer for ten minutes, I put eggs to boil
+idle | other | - | who took my slippers, seriously
+idle | me | - | the wifi's gone again, check what happened
+idle | either | - | can you check if it's open
+idle | other | - | life is weird no, like four years just went
+idle | me | - | write a leave application to the warden, two days, cousin's wedding
+idle | other | - | bro India needs forty two off thirty, it's over
+idle | me | - | um put on the lo fi playlist, the study one
+idle | other | - | you coming to the canteen or not
+idle | either | - | delete it yaar, just delete it
+idle | other | - | haan Priya tell me, what did ma'am say about attendance
+answered | me | show today's timetable | and what about tomorrow
+answered | other | show today's timetable | dude we have a nine o clock lab, I'm dead
+answered | me | open the lecture recording | no not that one, the one before it
+answered | me | increase the font size | little more, haan, thoda aur
+answered | other | read out the new emails | hmm okay so anyway what were you saying about Neha
+answered | me | read out the new emails | reply to the second one and say I'll be there
+answered | other | tell the cricket score | see I told you, Bumrah is a different level
+answered | me | tell the cricket score | who's batting now
+answered | either | tell the cricket score | that's so bad
+answered | me | search for biryani places nearby | which one of these is cheapest
+answered | other | search for biryani places nearby | I'm not paying this time, you paid last time also no, wait I did
+answered | me | play a song | not this, something old, like Kishore Kumar
+answered | other | play a song | this song reminds me of school farewell yaar
+answered | either | play a song | nice one
+answered | me | lower the brightness | too much, bring it back a bit
+answered | me | explain normalization | I didn't get the third one, say it again simpler
+answered | other | explain normalization | Aman you understood this? because I'm totally lost in class
+answered | either | explain normalization | wait what
+answered | me | set an alarm for six thirty | actually make it seven
+answered | other | set an alarm for six thirty | wake me up also okay, shake me if you have to
+answered | me | download the assignment pdf | where did you put it
+answered | other | download the assignment pdf | did you finish question four, send na
+answered | me | open the college portal | it's asking for the roll number, it's in my notes file
+answered | other | open the college portal | yeh portal kabhi kaam nahi karta, whole college knows
+answered | me | summarise the long mail from placement cell | so is there a deadline or not
+answered | other | summarise the long mail from placement cell | mummy I'll call you back in five minutes
+answered | either | summarise the long mail from placement cell | seven point five CGPA, are you serious
+answered | me | take a screenshot | send that to the group
+answered | other | take a screenshot | forward me the photos from yesterday when you're free
+answered | me | check train tickets | what about the night one, the sleeper
+answered | other | check train tickets | Diwali pe toh ticket milta hi nahi
+answered | either | check train tickets | book it
+answered | me | close the game | thanks, that's better
+answered | other | close the game | okay okay I'm studying now, happy
+answered | me | translate a paragraph to Hindi | make it less formal, sounds like a government notice
+answered | other | translate a paragraph to Hindi | guys the mess food today was actually decent
+answered | me | find the resume file | that's the old version, I want the latest wala
+answered | other | find the resume file | you should also put the hackathon in yours
+answered | either | find the resume file | hmm not bad
+answered | me | mute the video | okay unmute
+answered | other | mute the video | one sec someone's at the door
+answered | me | show storage space | what's eating so much, clear the useless stuff
+answered | other | show storage space | my phone also is full only, all those forwards
+answered | me | zoom into the diagram | the other side, left, left
+answered | other | zoom into the diagram | ma'am drew this same thing on the board and nobody copied it
+answered | me | write a mail to the professor | change sir to ma'am
+answered | either | write a mail to the professor | no that's too much
+answered | me | convert the doc to pdf | Glider where's it saved
+answered | other | convert the doc to pdf | chai peene chalein
+answered | other | tell the time in New York | I always get confused, their morning is our night na
+working | me | delete the bank email | no wait, not that one, stop
+working | other | delete the bank email | haan the bank guy called me also, I cut it
+working | me | download a two GB dataset | how much longer
+working | other | download a two GB dataset | I'm going for a bath, don't touch my stuff
+working | me | install the Python package | cancel that, I already have it
+working | either | install the Python package | why is it taking so long
+working | me | send the assignment to sir | wait attach the second file also
+working | other | send the assignment to sir | did you submit yours, the portal closes at twelve
+working | me | search for the lost certificate file | try the downloads folder, it might be a jpg
+working | other | search for the lost certificate file | I swear I kept it in the blue folder, the plastic one
+working | me | close all background apps | not Spotify, leave that one
+working | other | close all background apps | close your books, we're going out
+working | me | write the lab report introduction | keep it short, like five six lines
+working | other | write the lab report introduction | what are you wearing to the fest
+working | either | write the lab report introduction | that's enough
+working | me | fill the scholarship form | my father's name is spelled with two e's
+working | other | fill the scholarship form | papa did you send the income certificate, the scanned one
+working | me | compress the project videos | don't delete the originals okay
+working | other | compress the project videos | arre switch on the fan
+working | me | book a slot on the library site | make it the evening one instead
+working | other | book a slot on the library site | yaar I haven't slept properly since like Tuesday
+working | me | update the graphics driver | you're not going to restart now are you
+working | either | update the graphics driver | oh god not again
+working | me | rename all the photos by date | stop stop stop
+working | other | rename all the photos by date | look at this photo, you look like a thief
+working | me | copy notes to the pen drive | only the unit three ones
+working | other | copy notes to the pen drive | give it back after the exam, last time you lost it
+working | other | play the tutorial and take notes | this tutorial guy talks so much, just like Verma sir
+working | other | play the tutorial and take notes | now go ahead and click on the run button and you'll see the output
+working | me | scan the laptop for viruses | what did you find so far
+working | other | scan the laptop for viruses | that's what you get for downloading movies from those sites
+working | me | make a slide deck on solar energy | add one slide about India, um, the targets and all
+working | either | make a slide deck on solar energy | India is doing pretty well actually
+working | other | make a slide deck on solar energy | bro my part is only two slides, you do the rest
+working | me | print the hall ticket | black and white, don't waste colour
+working | other | print the hall ticket | xerox wala bhaiya closes at eight
+working | me | uninstall the old game | yes go ahead
+working | either | uninstall the old game | no don't
+working | me | back up the code to GitHub | and write a proper commit message, not just update
+working | other | back up the code to GitHub | ha ha no way, she actually said that
+working | me | sort the downloads folder | put the memes separately
+working | other | sort the downloads folder | um hello, haan bhaiya, I'm at the main gate, where are you
+working | me | check prices of a second hand monitor | under six thousand only
+working | other | check prices of a second hand monitor | if I get the internship I'm buying a proper chair first
+working | me | draft a WhatsApp message to the project group | Glider make it sound less angry
+working | other | draft a WhatsApp message to the project group | these people never do any work, I'm telling you
+working | either | draft a WhatsApp message to the project group | just tell them we'll do it tonight
+working | other | download lecture slides | keep the plate outside when you're done
+working | me | run the project tests | read me the error, what does it say
+working | other | run the project tests | five minutes, I'm coming, start without me

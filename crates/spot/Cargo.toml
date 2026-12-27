@@ -1,0 +1,11 @@
+[package]
+name = "glider-spot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+windows.workspace = true

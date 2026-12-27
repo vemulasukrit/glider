@@ -1,0 +1,19 @@
+[package]
+name = "glider-eyes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+glider-core.workspace = true
+anyhow.workspace = true
+jpeg-encoder.workspace = true
+png = "0.18" # already in the app through the ui's tiny-skia
+windows.workspace = true
+windows-core.workspace = true
+
+[dev-dependencies]
+zune-jpeg = "0.5" # reads our pictures back in tests

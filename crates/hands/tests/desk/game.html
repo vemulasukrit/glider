@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glider test game</title>
+<style>
+  /* The looks and the timing of the well-known game: tiles slide for 100 ms, and the new one pops up behind that. */
+  body { font: bold 15px "Clear Sans", "Helvetica Neue", Arial, sans-serif; margin: 20px; background: #faf8ef; color: #776e65 }
+  #board { position: relative; width: 500px; height: 500px; padding: 15px; box-sizing: border-box; background: #bbada0; border-radius: 6px; margin-top: 12px }
+  .field, .tile { position: absolute; width: 106.25px; height: 106.25px; border-radius: 3px }
+  .field { background: rgba(238, 228, 218, .35) }
+  .tile { transition: transform 100ms ease-in-out }
+  .tile > div { width: 100%; height: 100%; border-radius: 3px; text-align: center; line-height: 106px; font-size: 55px; background: #eee4da }
+  .new > div { animation: appear 200ms ease 100ms backwards }
+  .merged > div { animation: pop 200ms ease 100ms backwards }
+  @keyframes appear { 0% { opacity: 0; transform: scale(0) } 100% { opacity: 1; transform: scale(1) } }
+  @keyframes pop { 0% { transform: scale(0) } 50% { transform: scale(1.2) } 100% { transform: scale(1) } }
+</style>
+</head>
+<body>
+<button id="fresh">New Game</button> <span id="tells">Board: none</span>
+<div id="board" role="img" aria-label="Game board"></div>
+<script>
+  const COLOURS = { 2: "#eee4da", 4: "#ede0c8", 8: "#f2b179", 16: "#f59563", 32: "#f67c5f", 64: "#f65e3b", 128: "#edcf72", 256: "#edcc61", 512: "#edc850", 1024: "#edc53f", 2048: "#edc22e" };
+  const board = document.getElementById("board"), at = n => 15 + n * 121.25;
+  let grid, moves, dice;
+  const roll = n => { dice = (dice * 1103515245 + 12345) % 2147483648; return Math.floor(dice / 2147483648 * n) };
+  const put = t => t.box.style.transform = `translate(${at(t.x)}px, ${at(t.y)}px)`;
+  function tile(x, y, value, kind) {
+    const box = document.createElement("div"), face = document.createElement("div");
+    box.className = "tile " + kind; box.style.left = box.style.top = "0"; box.append(face);
+    face.textContent = value; face.style.background = COLOURS[value] || "#3c3a32";
+    face.style.color = value > 4 ? "#f9f6f2" : ""; face.style.fontSize = value > 999 ? "35px" : value > 99 ? "45px" : "";
+    const t = { x, y, value, box }; put(t); board.append(box); grid[y][x] = t; return t;
+  }
+  function add() {
+    const free = []; for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) if (!grid[y][x]) free.push([x, y]);
+    if (free.length) { const [x, y] = free[roll(free.length)]; tile(x, y, roll(10) ? 2 : 4, "new") }
+  }
+  const tell = () => document.getElementById("tells").textContent = `Board: ${grid.map(r => r.map(t => t ? t.value : 0).join(" ")).join(" / ")} after ${moves}`;
+  function start() {
+    board.innerHTML = ""; grid = [0, 1, 2, 3].map(() => [null, null, null, null]); moves = 0; dice = 20481;
+    for (let n = 0; n < 16; n++) { const f = document.createElement("div"); f.className = "field"; f.style.left = at(n % 4) + "px"; f.style.top = at(n >> 2) + "px"; board.append(f) }
+    add(); add(); tell();
+  }
+  function move(dx, dy) {
+    let changed = false;
+    const order = [0, 1, 2, 3], xs = dx > 0 ? order.slice().reverse() : order, ys = dy > 0 ? order.slice().reverse() : order, joined = new Set();
+    for (const y of ys) for (const x of xs) {
+      const t = grid[y][x]; if (!t) continue;
+      let nx = x, ny = y; const free = (a, b) => a >= 0 && a < 4 && b >= 0 && b < 4 && !grid[b][a];
+      while (free(nx + dx, ny + dy)) { nx += dx; ny += dy }
+      const hit = grid[ny + dy]?.[nx + dx];
+      if (hit && hit.value === t.value && !joined.has(hit)) {
+        grid[y][x] = null; t.x = hit.x; t.y = hit.y; put(t);
+        const a = t.box, b = hit.box, both = tile(hit.x, hit.y, t.value * 2, "merged"); joined.add(both);
+        setTimeout(() => { a.remove(); b.remove() }, 100); changed = true;
+      } else if (nx !== x || ny !== y) { grid[y][x] = null; grid[ny][nx] = t; t.x = nx; t.y = ny; t.box.className = "tile"; put(t); changed = true }
+    }
+    if (changed) { moves++; add(); tell() }
+  }
+  document.addEventListener("keydown", e => {
+    const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (way) { e.preventDefault(); move(...way) }
+  });
+  document.getElementById("fresh").addEventListener("click", start);
+  start();
+</script>
+</body>
+</html>

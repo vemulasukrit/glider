@@ -1,0 +1,100 @@
+scroll down a bit please	code	scroll 
+can you scroll up	code	scroll -5
+page down	code	key pagedown
+hit page up for me	code	key pageup
+go back	code	key alt+left
+go forward again	code	key alt+right
+refresh this page	code	key f5
+open a new tab	code	key ctrl+t
+close this tab	code	key ctrl+w
+next tab please	code	key ctrl+tab
+open youtube	code	open youtube.com
+open google maps	code	open google.com/maps
+open wikipedia	code	open wikipedia.org
+open spotify	code	open spotify
+launch notepad	code	open notepad
+search google for cheap flights to goa	code	open google.com/search?q=cheap+flights+to+goa
+look up pizza near me on google	code	open google.com/search?q=pizza+near+me
+find lofi music on youtube	code	open youtube.com/results?search_query=lofi+music
+search wikipedia for moon landing	code	open en.wikipedia.org/w/index.php?search=moon+landing
+search my mail for invoice	code	write Search mail = invoice
+show me directions to the airport on maps	code	open maps.google.com/maps?q=airport
+click compose	code	press Compose
+hit the compose button	code	press Compose
+go to drafts	code	press Drafts
+open the sent folder	code	press Sent
+click inbox	code	press Inbox 12
+open settings	code	press Settings
+tick the remember me box	code	toggle Remember me
+untick remember me	code	toggle Remember me
+click the bank statement mail	code	press Bank, Your statement
+open ravi's mail	code	press Ravi, Are you coming?
+click the search mail box	code	press Search mail
+copy that	code	key ctrl+c
+paste it	code	key ctrl+v
+undo that	code	key ctrl+z
+save this	code	key ctrl+s
+select all	code	key ctrl+a
+zoom in please	code	key ctrl+plus
+zoom out a bit	code	key ctrl+minus
+reset the zoom	code	key ctrl+0
+switch to spotify	code	window Spotify Premium focus
+minimize word	code	window Report.docx - Word minimize
+maximize chrome	code	window Inbox (12) - Gmail - Google Chrome maximize
+close spotify	code	window Spotify Premium close
+find a word on this page	code	key ctrl+f
+type hello there	code	type hello there
+type please see attached thanks	code	type please see attached thanks
+go to the top of the page	code	key ctrl+home
+jump to the bottom	code	key ctrl+end
+press enter	code	key enter
+hit escape	code	key escape
+delete that word	code	key ctrl+backspace
+new window please	code	key ctrl+n
+scroll down and then go back	code	scroll 
+open youtube and then search lofi music	code	open youtube.com
+copy this and then paste it	code	key ctrl+c
+select all then copy it	code	key ctrl+a
+zoom in and scroll down	code	key ctrl+plus
+minimize word and then open spotify	code	window Report.docx - Word minimize
+click compose and then type hi there	code	press Compose
+refresh the page then scroll down	code	key f5
+tick the checkbox and then open settings	code	toggle Remember me
+open a new tab and then open wikipedia	code	key ctrl+t
+go to sent and then refresh	code	press Sent
+save and then close the tab	code	key ctrl+s
+reply to ravi and say I'll be there at six	mind
+write a nice reply to the bank email	mind
+open the one from yesterday	mind
+close that thing I was looking at	mind
+don't close the word document	mind
+if the bank mail says money then star it	mind
+if ravi already replied then delete his mail	mind
+which mail should I read first	mind
+what does this statement say about my balance	mind
+is there anything from the bank today	mind
+tell mom I'm running late	mind
+ask dad where the charger is	mind
+write an email to my landlord about rent	mind
+pick the cheapest flight on this page	mind
+choose a song good for studying on spotify	mind
+make the document look more professional	mind
+fix the spelling mistakes in the report	mind
+summarize the bank statement for me	mind
+don't press send yet	mind
+don't delete anything from the drafts	mind
+if it's already open just switch to it	mind
+close all the windows except spotify	mind
+do the same thing you did for ravi's mail	mind
+put that number in the sheet	mind
+reply yes to the one about the party	mind
+what's the total on the bank statement	mind
+how many unread mails do I have	mind
+which tab has the recipe	mind
+why is the page not loading	mind
+shall I send this to ravi	mind
+ask ravi if he's still coming	mind
+tell the guy at the desk the printer is jammed	mind
+if the statement is over five hundred then flag it	mind
+maybe write something short about the meeting	mind
+make it sound less rude and send	mind

@@ -1,0 +1,13 @@
+[package]
+name = "glider-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+windows.workspace = true
+windows-core = "0.101"

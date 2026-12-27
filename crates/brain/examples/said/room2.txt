@@ -1,0 +1,150 @@
+idle | me | - | open my college portal and check if the attendance got updated
+idle | me | - | Glider what's the weather looking like this evening
+idle | me | - | um can you find that invoice I made for the bakery client last month
+idle | me | - | turn the screen brightness down a bit, it's hurting my eyes
+idle | me | - | any new mail from the placement cell
+idle | me | - | yaar my downloads folder is a total mess, sort it out by type
+idle | me | - | mujhe kal subah seven baje ka reminder laga do
+idle | me | - | pull up the quarterly sales sheet, the one with the region tabs
+idle | me | - | the bluetooth headphones aren't connecting again, see what's wrong
+idle | me | - | how do you center a div both ways, show me the css
+idle | me | - | start a new figma file for the onboarding screens
+idle | me | - | what was that website I was reading yesterday about mutual exclusion locks
+idle | me | - | draft a polite follow up to the client who hasn't paid yet
+idle | me | - | I want to listen to something calm while I work
+idle | me | - | switch to dark mode
+idle | me | - | how much is forty five thousand rupees in dollars right now
+idle | me | - | take a screen shot and keep it on the desk top
+idle | me | - | my eyes are done, read me the last message from the vendor
+idle | me | - | close all these tabs except the one with the docs
+idle | me | - | Glider run the build and tell me if anything breaks
+idle | me | - | can you make this PDF smaller, the portal only takes two MB
+idle | other | - | mummy I'll eat in ten minutes, keep it covered
+idle | other | - | bro did you see that last over, absolutely mad
+idle | other | - | hello, yes, can you hear me now, I think my network was bad
+idle | other | - | Priya can you send me the attendance file when you get a second
+idle | other | - | close the window na, the mosquitoes are coming in
+idle | other | - | so in this video we're going to look at how to set up your first React project
+idle | other | - | I really need to start sleeping on time, this is getting ridiculous
+idle | other | - | papa the electricity bill came, it's on the table
+idle | other | - | beta switch off the geyser before you leave
+idle | other | - | we should take the Manali trip in March, tickets are cheaper then
+idle | other | - | Ravi, open the door, I think the courier guy is here
+idle | other | - | no no the meeting got pushed to four, tell the others
+idle | other | - | and as the sun sets over the valley, the herd begins its long journey home
+idle | other | - | chai piyoge, I'm making some anyway
+idle | other | - | honestly I don't know if I even want to do this degree anymore
+idle | other | - | can someone move their bike, I can't get the car out
+idle | other | - | sorry sir, I was on mute, I was saying the report will be ready by Monday
+idle | other | - | the dal needs a little more salt I think
+idle | other | - | haan haan I'm listening, go on, what did she say after that
+idle | other | - | smash that like button and subscribe for more
+idle | other | - | Arjun print two copies of that and keep them on my desk
+idle | other | - | my knee is still paining from the football yesterday
+idle | either | - | send it to him before lunch
+idle | either | - | can you check what time the train leaves
+idle | either | - | turn it down a little, please
+idle | either | - | remind me to call the landlord
+idle | either | - | what's the date today
+idle | either | - | oh play that one again
+idle | either | - | where did I keep that file yaar
+answered | me | showed three mails from the bank | open the second one
+answered | me | found the resume file | no not that one, the newer one with the internship in it
+answered | me | said it is 31 degrees in Pune | and what about tomorrow
+answered | me | opened the sales spreadsheet | add a total row at the bottom
+answered | me | drafted a mail to the client | make it sound less angry
+answered | me | listed large files in downloads | delete the first three, keep the rest
+answered | me | converted the report to PDF | now mail that to my professor
+answered | me | turned on dark mode | hmm actually go back, I liked it before
+answered | me | searched for flights to Goa | sort those by price
+answered | me | explained a git error | okay so what command do I run
+answered | me | set a reminder for 6 pm | make it half past six instead
+answered | me | opened the design file | zoom into the header part
+answered | me | read out a message from the vendor | reply saying we'll confirm by Friday
+answered | me | summarised a long article | shorter, just give me the main point
+answered | me | renamed the project folder | perfect, open it in VS code
+answered | me | found the electricity bill | how much is due and by when
+answered | me | showed calendar for this week | is Thursday afternoon free
+answered | me | paused the music | carry on
+answered | me | made a chart from expenses | um can you make that a pie, no wait, bar is fine, just bigger
+answered | me | translated a paragraph to Hindi | thoda simple words use karo
+answered | me | answered a question about compound interest | do the same calculation for ten years
+answered | me | closed the extra tabs | Glider bring back the last one
+answered | other | showed three mails from the bank | Neha did the bank call you also
+answered | other | found the resume file | finally, okay mom I'm coming
+answered | other | said it is 31 degrees in Pune | it's so hot here, you people are lucky up in Shimla
+answered | other | drafted a mail to the client | anyway as I was telling you, the landlord wants two months advance
+answered | other | opened the sales spreadsheet | guys lunch is here, come before it gets cold
+answered | other | paused the music | hello, good morning, am I audible to everyone
+answered | other | searched for flights to Goa | I told you Goa will be too crowded in December
+answered | other | set a reminder for 6 pm | beta have you taken your medicine
+answered | other | explained a git error | Sameer just pull from main and try again, it worked for me
+answered | other | converted the report to PDF | thank you so much, you're a lifesaver, I owe you a coffee
+answered | other | turned on dark mode | the kids have left their shoes all over again
+answered | other | listed large files in downloads | what a waste of a Sunday, seriously
+answered | other | read out a message from the vendor | that guy always delays, don't trust him
+answered | other | showed calendar for this week | so for the next sprint I'd like each of you to pick two tickets
+answered | other | made a chart from expenses | we're spending way too much on ordering food, we need to cook more
+answered | other | opened the design file | did you water the plants or not
+answered | other | renamed the project folder | arre wah, India won the toss
+answered | other | summarised a long article | in today's episode we ask, can machines really think
+answered | other | found the electricity bill | you pay it this time, I paid last month
+answered | other | closed the extra tabs | dude shut the fan off, my papers are flying
+answered | other | translated a paragraph to Hindi | didi can you help me with my maths homework
+answered | other | answered a question about compound interest | yes uncle, the job is going well, no complaints
+answered | either | showed three mails from the bank | that's a lot
+answered | either | found the resume file | send it across
+answered | either | searched for flights to Goa | book the morning one
+answered | either | drafted a mail to the client | hmm that's not right
+answered | either | said it is 31 degrees in Pune | okay thanks
+answered | either | showed calendar for this week | can we do Friday instead
+working | me | deleting old screenshots | wait wait don't delete the ones from this week
+working | me | sending the report to Anita | stop, I attached the wrong version
+working | me | searching files for the tax document | it might be inside the folder called scans
+working | me | writing a cover letter | mention that I did the hackathon also
+working | me | installing project dependencies | how long is this going to take
+working | me | renaming photos by date | put the trip name in front also
+working | me | filling a spreadsheet from receipts | the dates should be day first, not month first
+working | me | fixing a bug in the login page | don't touch the styling, only the validation
+working | me | making presentation slides | keep it to eight slides max
+working | me | downloading a lecture video | cancel that
+working | me | drafting a reply to the client | also CC my manager
+working | me | organising the desktop | leave the college folder exactly where it is
+working | me | designing a logo | try it in a darker green
+working | me | updating windows settings | no restart right now please, I'm in the middle of something
+working | me | running tests | if anything fails just show me the first error
+working | me | booking a slot on the passport site | pick the Saturday one if it's there
+working | me | summarising meeting notes | um and pull out the action items separately
+working | me | merging two PDFs | the marksheet goes first
+working | me | clearing browser cache | but keep me logged in, haan
+working | me | writing an email to the professor | Glider change dear sir to respected sir
+working | me | resizing images for the website | actually, actually make them webp
+working | me | searching the web for laptop prices | under sixty thousand only
+working | other | deleting old screenshots | amma I'm not hungry, stop asking
+working | other | sending the report to Anita | yeah Anita was saying she'll be on leave from Wednesday
+working | other | searching files for the tax document | have you seen my spectacles anywhere
+working | other | writing a cover letter | the interview went okay I think, they asked a lot about projects
+working | other | installing project dependencies | I'll just go fill the water bottles till then
+working | other | renaming photos by date | look at this one, you were so tiny here
+working | other | filling a spreadsheet from receipts | Kunal stop whatever you're doing and come here
+working | other | fixing a bug in the login page | yes ma'am, we'll share the build with your team tomorrow
+working | other | making presentation slides | if Mumbai loses today I'm not watching the rest of the season
+working | other | downloading a lecture video | so what we do here is take the derivative of both sides
+working | other | drafting a reply to the client | don't give him the car keys, he'll vanish for the whole day
+working | other | organising the desktop | first clean your own room, then talk
+working | other | designing a logo | life was so much easier in school, na
+working | other | updating windows settings | bhaiya one minute, I'm on a call
+working | other | running tests | did anyone order the stationery or should I do it
+working | other | summarising meeting notes | let's take this offline and not waste everyone's time
+working | other | merging two PDFs | the baby's finally asleep, talk softly
+working | other | clearing browser cache | add one kilo onions to the list when you go down
+working | other | searching the web for laptop prices | arre my cousin got one from the sale, ask him only
+working | other | resizing images for the website | cut the vegetables small, not like last time
+working | other | booking a slot on the passport site | Glider is that app I was telling you about, it does things by voice
+working | either | deleting old screenshots | no leave it
+working | either | sending the report to Anita | hold on a second
+working | either | writing a cover letter | that's enough now
+working | either | making presentation slides | add one more
+working | either | organising the desktop | not there, put it in the other one
+working | either | downloading a lecture video | hurry up yaar
+working | either | drafting a reply to the client | tell him we can't do it before next week

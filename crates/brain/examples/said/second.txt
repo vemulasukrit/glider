@@ -1,0 +1,100 @@
+yo scroll down a bit	code	scroll 2
+go down lots more pls	code	scroll 20
+can u go up a little	code	scroll -2
+scroll way up	code	scroll -20
+jump to the very top of this page	code	key ctrl+home
+go down one page	code	key pagedown
+page up please	code	key pageup
+take me to the bottom	code	key ctrl+end
+open a new tab	code	key ctrl+t
+close this tab	code	key ctrl+w
+bring back the tab i just shut	code	key ctrl+shift+t
+next tab pls	code	key ctrl+tab
+go to the previous tab	code	key ctrl+shift+tab
+go forward again	code	key alt+right
+refresh the page	code	key f5
+open youtube	code	open youtube.com
+open gmail	code	open mail.google.com
+open reddit	code	open reddit.com
+open notepad	code	open notepad
+search google for cheap flights to goa	code	open google.com/search?q=cheap+flights+to+goa
+look up pizza near me on google	code	open google.com/search?q=pizza+near+me
+find cat videos on youtube	code	open youtube.com/results?search_query=cat+videos
+search youtube for lofi beats	code	open youtube.com/results?search_query=lofi+beats
+wikipedia search for black holes	code	open en.wikipedia.org/w/index.php?search=black+holes
+look up the moon on wikipedia	code	open en.wikipedia.org/w/index.php?search=the+moon
+search my mail for invoice	code	write Search mail = invoice
+open the sent folder	code	press Sent
+go to my drafts	code	press Drafts
+hit the compose button	code	press Compose
+open the inbox	code	press Inbox
+open the bank mail	code	press Bank
+open the mail from ravi	code	press Ravi
+tick remember me	code	toggle Remember me
+copy this	code	key ctrl+c
+paste it	code	key ctrl+v
+cut that	code	key ctrl+x
+undo that	code	key ctrl+z
+save it	code	key ctrl+s
+select everything	code	key ctrl+a
+find the word invoice on this page	code	key ctrl+f
+zoom in a bit	code	key ctrl+plus
+make the text smaller	code	key ctrl+minus
+reset the zoom	code	key ctrl+0
+go fullscreen	code	key f11
+show the desktop	code	key win+d
+hit enter	code	key enter
+switch to spotify	code	window Spotify Premium focus
+bring up word	code	window Report.docx - Word focus
+minimize spotify	code	window Spotify Premium minimize
+maximize the word window	code	window Report.docx - Word maximize
+close spotify	code	window Spotify Premium close
+type hello there	code	type hello there
+type my name is Priya	code	type my name is Priya
+scroll down a bit and then hit refresh	code	scroll 2
+open youtube and search lofi beats	code	open youtube.com
+copy this then paste it	code	key ctrl+c
+tick remember me and hit compose	code	toggle Remember me
+go back and then scroll down	code	key alt+left
+close this tab then open a new one	code	key ctrl+w
+minimize spotify and open notepad	code	window Spotify Premium minimize
+press ravi and scroll down	code	press Ravi
+zoom in and select all	code	key ctrl+plus
+undo that and save it	code	key ctrl+z
+switch to word and maximize it	code	window Report.docx - Word focus
+go to the top then page down	code	key ctrl+home
+write a nice reply to ravi	mind
+say sorry to him in a polite way	mind
+which one of these mails looks urgent	mind
+open the one that looks like money stuff	mind
+no wait not that one the other one	mind
+dont open the bank one yet	mind
+tell mum ill be late tonight	mind
+is it safe to click that link	mind
+what does this word mean on the page	mind
+summarize this email for me	mind
+did ravi reply yet	mind
+check if the statement amount is right	mind
+if the total is over 500 then forward it	mind
+unless it is spam then delete it	mind
+pick a good song for working	mind
+write a short thank you note for ravi	mind
+find the cheapest flight that leaves on friday	mind
+find me something funny to watch	mind
+fix the spelling in what i typed earlier	mind
+tell the guy at the door to wait	mind
+my wifi is slow so fix it somehow	mind
+dont save anything just look first	mind
+never mind close the word file	mind
+not the first one the second one	mind
+what time is it in london	mind
+can you write a reminder for tomorrow	mind
+reply to ravi saying yes but ask about dinner	mind
+choose whichever tab has the recipe	mind
+do the thing i did yesterday	mind
+is the bank mail from the real bank	mind
+when is my next meeting	mind
+help me pick between these two mails	mind
+make the report look more professional	mind
+wait actually hold on dont scroll yet	mind
+tell her i said hi when she calls	mind

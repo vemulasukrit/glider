@@ -1,0 +1,31 @@
+[package]
+name = "glider-mind"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+glider-core.workspace = true
+glider-brain.workspace = true
+glider-tools.workspace = true
+glider-experts.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+windows.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[features]
+# The pretend PC and the rivals, for `examples/bench.rs`. The app never turns this on.
+bench = []
+
+[[example]]
+name = "bench"
+required-features = ["bench"]

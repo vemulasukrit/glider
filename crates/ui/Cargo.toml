@@ -1,0 +1,25 @@
+[package]
+name = "glider-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+cosmic-text.workspace = true
+taffy.workspace = true
+tiny-skia.workspace = true
+unicode-segmentation = "1"
+usvg.workspace = true
+windows-core.workspace = true
+
+# Only what drawing needs, so this part builds quickly on its own.
+[dependencies.windows]
+version = "0.101"
+features = [
+    "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+]

@@ -1,0 +1,19 @@
+[package]
+name = "glider-screens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+glider-artist.workspace = true
+glider-core.workspace = true
+glider-ui.workspace = true
+roxmltree.workspace = true
+tiny-skia.workspace = true
+usvg.workspace = true
+resvg.workspace = true
+unicode-segmentation = "1"

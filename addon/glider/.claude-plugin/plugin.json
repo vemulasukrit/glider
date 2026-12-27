@@ -1,0 +1,19 @@
+{
+  "name": "glider",
+  "description": "Talk to Claude while you work. It sees your screen, moves its own pointer, clicks, types and draws, and starts while you are still speaking. Windows.",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "Sukrit Kumar Vemula",
+    "email": "sukritvemula@arkemis.space",
+    "url": "https://github.com/vemulasukrit"
+  },
+  "homepage": "https://github.com/vemulasukrit/glider",
+  "repository": "https://github.com/vemulasukrit/glider",
+  "license": "LicenseRef-Glider",
+  "keywords": [
+    "voice",
+    "computer-use",
+    "windows",
+    "hands-free"
+  ]
+}

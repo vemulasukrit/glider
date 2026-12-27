@@ -1,0 +1,25 @@
+1 ICON "glider.ico"
+1 24 "glider.manifest"
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Sukrit Kumar Vemula"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Sukrit Kumar Vemula. See LICENSE.md."
+      VALUE "Comments", "Created by Sukrit Kumar Vemula, sukritvemula@arkemis.space"
+      VALUE "FileDescription", "Glider"
+      VALUE "ProductName", "Glider"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "ProductVersion", "0.1.0"
+      VALUE "OriginalFilename", "glider.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

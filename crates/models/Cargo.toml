@@ -1,0 +1,30 @@
+[package]
+name = "glider-models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+glider-core.workspace = true
+# With HTTP/2, stopping an answer leaves the connection open, so the next one starts sooner.
+anthropic = { workspace = true, features = ["http2"] }
+anyhow.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+windows.workspace = true
+# All three below are already built for reqwest, so they add nothing to the download or the build.
+# Wipes keys from memory.
+zeroize = "1"
+# The WebSocket's encryption, set up once with a fixed crypto provider. Left to itself, rustls panics
+# if two providers are ever built in, and Glider must not die because of that.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+rustls-platform-verifier = "0.7"

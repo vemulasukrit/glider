@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Glider buoy desk</title>
+<style>body{font:15px sans-serif;margin:20px}#chart{position:relative;margin-top:10px;width:700px;height:520px}canvas{display:block}.spot{position:absolute;width:52px;height:52px;opacity:0;border:0;padding:0}</style></head><body>
+<button id="next">Next harbour</button> <span id="tells">Right: 0 Wrong: 0 Harbour: 1</span>
+<div id="chart"><canvas id="sea" width="700" height="520" role="img" aria-label="Sea chart"></canvas></div>
+<script>
+  // Nobody has seen this before: press every buoy that has the colour of the flag, then go to the next harbour.
+  const sea = document.getElementById("sea").getContext("2d"), all = ["#c0392b", "#2980b9", "#27ae60", "#f39c12", "#8e44ad"];
+  let dice = 77, buoys, flag, right = 0, wrong = 0, harbour = 1;
+  const roll = n => { dice = (dice * 1103515245 + 12345) % 2147483648; return Math.floor(dice / 2147483648 * n) };
+  const tell = () => document.getElementById("tells").textContent = `Right: ${right} Wrong: ${wrong} Harbour: ${harbour}`;
+  function draw() {
+    sea.fillStyle = "#dfe9ef"; sea.fillRect(0, 0, 700, 520); sea.fillStyle = flag; sea.fillRect(0, 0, 700, 40);
+    buoys.forEach((c, n) => { if (!c) return; sea.fillStyle = c; sea.beginPath(); sea.arc(35 + n % 10 * 70, 80 + Math.floor(n / 10) * 80, 26, 0, 7); sea.fill() });
+  }
+  function fresh() { flag = all[roll(5)]; buoys = Array.from({ length: 60 }, () => all[roll(5)]); buoys[roll(60)] = flag; draw(); tell() }
+  // Buttons without any name and without a look: on a hidden desktop there is no mouse, and the picture alone tells the colours.
+  for (let n = 0; n < 60; n++) {
+    const spot = document.createElement("button"); spot.className = "spot"; spot.style.left = 9 + n % 10 * 70 + "px"; spot.style.top = 54 + Math.floor(n / 10) * 80 + "px";
+    spot.addEventListener("click", () => press(n)); document.getElementById("chart").append(spot);
+  }
+  function press(n) {
+    if (!buoys[n]) return;
+    if (buoys[n] === flag) right++; else wrong++;
+    buoys[n] = null; draw(); tell();
+  }
+  document.getElementById("next").addEventListener("click", () => { wrong += buoys.filter(b => b === flag).length; harbour++; fresh() });
+  fresh();
+</script></body></html>

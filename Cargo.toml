@@ -1,0 +1,114 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+authors = ["Sukrit Kumar Vemula <sukritvemula@arkemis.space>"]
+license-file = "LICENSE.md"
+repository = "https://github.com/vemulasukrit/glider"
+
+[workspace.dependencies]
+glider-core = { path = "crates/core" }
+glider-ui = { path = "crates/ui" }
+glider-screens = { path = "crates/screens" }
+glider-eyes = { path = "crates/eyes" }
+glider-hands = { path = "crates/hands" }
+glider-tools = { path = "crates/tools" }
+glider-models = { path = "crates/models" }
+glider-brain = { path = "crates/brain" }
+glider-link = { path = "crates/link" }
+glider-voice = { path = "crates/voice" }
+glider-experts = { path = "crates/experts" }
+glider-shell = { path = "crates/shell" }
+glider-web = { path = "crates/web" }
+glider-live = { path = "crates/live" }
+glider-artist = { path = "crates/artist" }
+glider-light = { path = "crates/light" }
+glider-spot = { path = "crates/spot" }
+glider-mind = { path = "crates/mind" }
+
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "io-std", "net", "fs"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+
+# drawing
+taffy = "0.17"
+cosmic-text = "0.19"
+tiny-skia = "0.12"
+usvg = { version = "0.51", default-features = false }
+resvg = { version = "0.51", default-features = false }
+roxmltree = "0.21"
+
+# seeing
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+
+# thinking
+anthropic = "=0.5.0"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "http2", "system-proxy"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+
+# other harnesses
+rmcp = { version = "3.17", features = ["server", "client", "macros", "transport-io", "transport-child-process"] }
+
+# One list for every part of Glider, so the big Windows crate is only built once.
+[workspace.dependencies.windows]
+version = "0.101"
+features = [
+    "Devices_Radios", "Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Control", "Media_Core", "Media_Ocr",
+    "Media_Playback", "Media_SpeechSynthesis", "Security_Cryptography", "Storage_Streams",
+    "Win32_Foundation", "Win32_Globalization",
+    "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
+    "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia", "Win32_Media_Speech",
+    "Win32_Security", "Win32_Security_Credentials", "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem", "Win32_Storage_IndexServer", "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_DataExchange",
+    "Win32_System_IO", "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Performance",
+    "Win32_System_Pipes", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop",
+    "Win32_System_RestartManager",
+    "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time",
+    "Win32_System_Variant", "Win32_System_WinRT",
+    "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
+]
+
+[workspace.dependencies.windows-core]
+version = "0.101"
+
+[profile.dev] # small debug builds: the laptop is short on disk
+opt-level = 1
+debug = false
+incremental = true
+
+[profile.dev.package.glider-artist] # so is lighting a scene
+opt-level = 3
+
+[profile.dev.package.glider-light] # developing a photo as well
+opt-level = 3
+
+[profile.dev.package.glider-eyes] # packing pictures is too
+opt-level = 3
+
+[profile.dev.package.glider-screens] # painting is real number work
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

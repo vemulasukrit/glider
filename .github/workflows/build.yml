@@ -1,0 +1,38 @@
+# After a change to the program this builds Glider.exe and puts it into the add-on. Everybody with automatic
+# updates then gets it, so only merge what you have read.
+name: Build Glider
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+  workflow_dispatch:
+
+concurrency: build
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: cargo test --locked -p glider-brain -p glider-core
+      - name: Build
+        shell: bash
+        run: |
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          cargo build --locked --release -p glider --bin glider
+          cp target/release/glider.exe addon/glider/bin/Glider.exe
+      - name: Put it into the add-on
+        shell: bash
+        run: |
+          git config user.name "Sukrit Kumar Vemula"
+          git config user.email "sukritvemula@arkemis.space"
+          git add addon/glider/bin/Glider.exe
+          git diff --cached --quiet || git commit -m "Build Glider.exe"
+          git pull --rebase
+          git push

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glider test page</title>
+<style>
+  body { font: 15px sans-serif; margin: 16px; width: 900px }
+  .row { margin: 8px 0 }
+  .icon { width: 28px; height: 28px; background: #ccc }
+  #scroller { height: 120px; overflow: auto; border: 1px solid }
+  [contenteditable] { min-height: 20px; border: 1px solid; padding: 4px; margin: 8px 0 }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden }
+  #mails { position: fixed; right: 4px; top: 60px; width: 330px; font-size: 10px; background: #fff }
+  nav li { display: inline; margin-right: 10px }
+</style>
+</head>
+<body>
+<h1>Orders</h1>
+<nav><ul><li><a href="#home">Home</a></li><li><a href="#orders">Orders</a></li><li><a href="#help">Help</a></li></ul></nav>
+<span class="sr">Only for screen readers</span>
+<span id="heard" style="position:fixed;right:4px;top:4px;font-size:9px">The page heard it at: 0</span>
+<p>You have <b>3</b> open orders and <a href="#late">1 late order</a> to look at.</p>
+<div class="row"><label for="email">Email</label> <input id="email" type="email" placeholder="name@example.com"></div>
+<div class="row"><label for="pass">Password</label> <input id="pass" type="password" value="hunter2"></div>
+<div class="row"><label for="more">Comments</label> <textarea id="more" rows="2">Old text</textarea></div>
+<div class="row"><label><input id="news" type="checkbox"> Send me news</label>
+  <label><input type="radio" name="size" value="s"> Small</label> <label><input type="radio" name="size" value="l"> Large</label></div>
+<div class="row"><label for="country">Country</label>
+  <select id="country"><option>Brazil</option><option>Canada</option><option>India</option><option>Indonesia</option><option>Japan</option><option>United Kingdom</option><option>United States</option></select></div>
+<div class="row">
+  <button id="save">Save</button>
+  <button class="icon" aria-label="Settings"></button>
+  <button class="icon" title="Print this page"></button>
+  <div id="fake" role="button" tabindex="0" style="display:inline-block;padding:4px;border:1px solid">Div button</div>
+  <span id="plain" style="cursor:pointer">Clickable words</span>
+  <button id="menu" aria-haspopup="menu" aria-expanded="false">More</button>
+  <input id="loud" type="range" min="0" max="10" value="3" aria-label="Loudness">
+</div>
+<div class="row">
+  <div id="color" role="combobox" tabindex="0" aria-label="Color" aria-haspopup="listbox" aria-expanded="false" style="display:inline-block;padding:4px;border:1px solid">Red</div>
+  <label>Delivery <input id="when" type="date"></label>
+  <label>Alarm <input id="alarm" type="time"></label>
+  <label>Count <input id="count" type="number" value="1"></label>
+</div>
+<div id="note" contenteditable="true" role="textbox" aria-label="Message" aria-multiline="true"></div>
+<div id="line" contenteditable="true" role="textbox" aria-label="Topic" aria-multiline="false"></div>
+<div id="chat" contenteditable="true" role="textbox" aria-label="Chat" aria-multiline="true"></div>
+<table class="row"><thead><tr><th>Order</th><th>Total</th><th></th></tr></thead><tbody>
+<tr><td>Invoice 12</td><td>$45</td><td><button>Open 12</button></td></tr>
+<tr><td>Invoice 13</td><td>$90</td><td><button>Open 13</button></td></tr></tbody></table>
+<ul id="files"></ul>
+<table id="mails" role="grid" aria-label="Mails"><tbody></tbody></table>
+<div id="scroller"></div>
+<p>What happened last: <span id="said">nothing</span></p>
+<div id="long"></div>
+<script>
+  const said = document.getElementById("said");
+  const say = t => { said.textContent = t; document.getElementById("heard").textContent = "The page heard it at: " + Date.now() };
+  const on = (id, event, f) => document.getElementById(id).addEventListener(event, f);
+  on("save", "click", () => say("saved"));
+  on("fake", "click", () => say("div pressed"));
+  on("plain", "click", () => say("words pressed"));
+  on("email", "input", e => say("email is " + e.target.value));
+  on("more", "input", e => say("comments are " + e.target.value.replace(/\n/g, "|")));
+  on("pass", "input", () => say("PASSWORD CHANGED"));
+  on("news", "change", e => say("news " + e.target.checked));
+  on("country", "change", e => say("country " + e.target.value));
+  on("loud", "input", e => say("loudness " + e.target.value));
+  on("note", "input", e => say("note is " + e.target.innerText.replace(/\n/g, "|")));
+  on("line", "input", e => say("topic is " + e.target.innerText));
+  on("chat", "input", e => say("chat is " + e.target.innerText.replace(/\n/g, "|")));
+  on("chat", "keydown", e => { if (e.key == "Enter" && !e.shiftKey) { e.preventDefault(); say("SENT " + e.target.innerText); } });
+  on("when", "input", e => say("delivery " + e.target.value));
+  on("alarm", "input", e => say("alarm " + e.target.value));
+  on("count", "input", e => say("count " + e.target.value));
+  // Opens only when the button goes down, like the dropdowns of many modern pages.
+  on("color", "pointerdown", e => {
+    if (document.getElementById("colors")) return;
+    const list = document.createElement("div");
+    list.id = "colors"; list.setAttribute("role", "listbox");
+    for (const t of ["Red", "Green", "Blue"]) {
+      const o = document.createElement("div");
+      o.setAttribute("role", "option"); o.tabIndex = -1; o.textContent = t;
+      o.addEventListener("click", () => { say("color " + t); color.textContent = t; color.setAttribute("aria-expanded", "false"); list.remove(); });
+      list.append(o);
+    }
+    const color = e.currentTarget;
+    color.setAttribute("aria-expanded", "true"); color.after(list);
+  });
+  on("menu", "click", e => {
+    if (document.getElementById("list")) return;
+    const m = document.createElement("div");
+    m.id = "list"; m.setAttribute("role", "menu");
+    for (const t of ["Rename", "Delete"]) {
+      const i = document.createElement("div");
+      i.setAttribute("role", "menuitem"); i.tabIndex = -1; i.textContent = t;
+      i.addEventListener("click", () => { say("menu " + t); m.remove(); });
+      m.append(i);
+    }
+    e.target.setAttribute("aria-expanded", "true"); e.target.after(m);
+  });
+  // Keeps its buttons and only puts other words beside them, as many pages do.
+  const files = ["Plan 2024.pdf", "Plan 2025.pdf", "Plan 2026.pdf"];
+  const rows = files.map((_, n) => {
+    const row = document.createElement("li"), words = document.createElement("span"), remove = document.createElement("button");
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => { say("removed " + files.splice(n, 1)); fillRows(); });
+    row.append(words, " ", remove);
+    document.getElementById("files").append(row);
+    return row;
+  });
+  const fillRows = () => rows.forEach((row, n) => { row.hidden = n >= files.length; row.firstChild.textContent = files[n] || ""; });
+  fillRows();
+  // Like the list of a mail program: the box to tick a mail has the same name as its row.
+  for (const [n, from] of ["Cloudhost", "LinkedIn Jobs", "Indeed", "Maya Lin"].entries()) {
+    const row = document.createElement("tr");
+    row.setAttribute("role", "row"); row.tabIndex = -1; row.setAttribute("aria-labelledby", "mail" + n);
+    row.innerHTML = `<td role="gridcell"><div role="checkbox" aria-checked="false" tabindex="-1" aria-labelledby="mail${n}" style="width:18px;height:18px;border:1px solid"></div></td><td role="gridcell"><span id="mail${n}">unread, ${from}, Your news of today, 3:0${n} AM</span></td>`;
+    row.addEventListener("click", () => say("opened " + from));
+    const box = row.querySelector("[role=checkbox]");
+    box.addEventListener("click", e => { e.stopPropagation(); const on = box.getAttribute("aria-checked") != "true"; box.setAttribute("aria-checked", on); say((on ? "ticked " : "unticked ") + from); });
+    document.querySelector("#mails tbody").append(row);
+  }
+  for (let n = 0; n < 40; n++) { const b = document.createElement("div"); b.textContent = "Line " + n; document.getElementById("scroller").append(b); }
+  const count = Number(new URLSearchParams(location.search).get("links") || 0);
+  if (count) document.title = "Glider long page";
+  for (let n = 0; n < count; n++) {
+    const p = document.createElement("p");
+    p.innerHTML = `Story ${n} about <a href="#s${n}">subject ${n}</a> with <button>Like ${n}</button>`;
+    document.getElementById("long").append(p);
+  }
+</script>
+</body>
+</html>

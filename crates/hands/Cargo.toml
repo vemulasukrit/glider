@@ -1,0 +1,28 @@
+[package]
+name = "glider-hands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+glider-core.workspace = true
+anyhow.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+glider-brain.workspace = true
+glider-link.workspace = true
+glider-models.workspace = true
+png = "0.18"
+tokio.workspace = true
+
+# Runs on a hidden desktop of its own, so it has to start itself again there.
+[[test]]
+name = "desk"
+path = "tests/desk/main.rs"
+harness = false
