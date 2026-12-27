@@ -1,5 +1,6 @@
-# After a change to the program this builds it for both kinds of Windows PCs and puts it into the add-on. Everybody with
-# automatic updates then gets it, so only merge what you have read.
+# After a change to the program this builds it for Windows and puts it into the add-on. Everybody with automatic
+# updates then gets it, so only merge what you have read. PCs with an ARM processor run the same program: a copy made for
+# them (windows-11-arm, Glider-arm64.exe) has to wait until a loop can be stopped there.
 name: Build Glider
 
 on:
@@ -20,7 +21,6 @@ jobs:
       matrix:
         include:
           - { on: windows-latest, file: Glider.exe }
-          - { on: windows-11-arm, file: Glider-arm64.exe }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 90
     steps:
@@ -41,10 +41,8 @@ jobs:
           name: ${{ matrix.file }}
           path: out
 
-  # A PC with an ARM processor also runs the usual program, so one that did not build holds up nobody else.
   ship:
     needs: build
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
