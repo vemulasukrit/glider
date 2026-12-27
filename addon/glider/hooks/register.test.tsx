@@ -35,9 +35,13 @@ test('the orb is always full of colour, and looks different while it listens', (
 /** The app with a program that runs until `leave` is called. */
 function app(on: Parameters<Parameters<typeof test>[2]>[1], where: string, more: Record<string, string> = {}, files: string[] = []) {
   const env: Record<string, string> = { CLAUDE_CODE_ENTRYPOINT: where, OS: 'Windows_NT', ...more }
-  const seen = { opened: [] as string[][], sent: [] as string[], leave: (_code: number) => {}, time: 0 }
+  const seen = { opened: [] as string[][], sent: [] as string[], toasts: [] as string[], tells: [] as string[], isRead: false, leave: (_code: number) => {}, time: 0 }
   on('env.get', (_, e) => ({ value: env[e.name] }))
   on('fs.exists', (_, e) => ({ value: files.some(f => e.path.replaceAll('\\', '/').endsWith(f)) }))
+  on('ui.toast', (_, e) => {
+    seen.toasts.push(String(e.text))
+    return { value: undefined }
+  })
   on('command.register', () => ({ value: { command: 'glider' } }))
   on('agent.register', () => ({ value: { agent: 'glider:helper' } }))
   on('clock.now', () => ({ value: (seen.time += 10_000) }))
@@ -49,7 +53,11 @@ function app(on: Parameters<Parameters<typeof test>[2]>[1], where: string, more:
     seen.sent.push(String(e.text).trim())
     return { value: undefined }
   })
-  on('process.read', async () => ({ value: { exit: { code: await new Promise<number>(done => (seen.leave = done)) } } }))
+  on('process.read', async () => {
+    const text = seen.tells.shift()
+    if (text !== undefined) return { value: { stream: 'stdout', text } }
+    return { value: { exit: { code: await new Promise<number>(done => ((seen.leave = done), (seen.isRead = true))) } } }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   return seen
 }
@@ -112,6 +120,20 @@ test('a press while it is closing brings it back', { timeoutMs: 30_000 }, async 
   await soon(() => seen.opened.length > 1)
   await run('')
   expect(seen.opened.length).toBe(2)
+  expect(seen.opened[1]).toContain('--show')
+})
+
+test('closed for good, it stays away until it is called', { timeoutMs: 30_000 }, async ($, on) => {
+  const seen = app(on, 'claude-desktop')
+  seen.tells.push('{"now":"listening"}\n')
+  await $.session.start(START)
+  await soon(() => seen.isRead)
+  seen.leave(9)
+  await soon(() => seen.toasts.length > 0)
+  expect(seen.toasts).toEqual(['Glider is closed. Type /glider to bring it back.'])
+  expect(seen.opened.length).toBe(1)
+  await $.command.run({ command: 'glider', args: '' })
+  await soon(() => seen.opened.length > 1)
   expect(seen.opened[1]).toContain('--show')
 })
 

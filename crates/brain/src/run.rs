@@ -590,7 +590,7 @@ impl Runner {
         };
         Some(match stake {
             Stake::Risk(risk) => deeds::about(risk, &words, scene, before.untouched),
-            Stake::Doubt => Matter { bearable: matches!(line, Line::Press { .. }) && stakes::is_bearable(&words, &before.said), ..deeds::doubt(&ready.name) },
+            Stake::Doubt => Matter { bearable: matches!(line, Line::Press { .. }) && stakes::is_bearable(&words, &before.said), step: matches!(line, Line::Press { .. }) && stakes::is_on_the_way(&words, &before.said, scene), ..deeds::doubt(&ready.name) },
         })
     }
 

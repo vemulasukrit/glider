@@ -63,6 +63,9 @@ pub struct Watch<'a> {
     pub seconds: f64,
 }
 
+/// While this file is in Glider's folder the user wants it off the screen, in every session.
+pub const CLOSED: &str = "closed";
+
 /// Commands that the screen does alone.
 const COMMANDS: &[(&str, &str)] = &[
     ("/new", "Start a new chat"),
@@ -653,6 +656,8 @@ impl Live {
                 let area = p.area.map(|a| to_units(a, (s.screen.area.x, s.screen.area.y), s.screen.scale));
                 if p.show == Show::Clear {
                     self.sheets.iter_mut().for_each(|s| s.stage.clear());
+                } else if p.show == Show::Unmark {
+                    self.sheets.iter_mut().for_each(|s| s.stage.unmark());
                 } else {
                     s.stage.show(&p.show, area);
                 }
@@ -1223,6 +1228,14 @@ impl Live {
             bar::Tap::Close => {
                 self.orb.stop_typing();
                 self.sleep();
+            }
+            bar::Tap::Quit => {
+                self.engine.send(Command::Stop);
+                // Without this the next open session of the Claude app would bring it straight back.
+                if self.orb.facts.alone && let Err(e) = paths::save(&paths::file(CLOSED), b"") {
+                    trail::note(&format!("it cannot be remembered that Glider is closed: {e}"));
+                }
+                self.quit = true;
             }
             bar::Tap::Typed => {}
             bar::Tap::Send => {

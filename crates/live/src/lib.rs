@@ -26,7 +26,7 @@ use glider_core::{Command, Settings};
 use glider_screens::window::{Facts, Tap};
 
 pub use face::{Link, News};
-pub use live::{Options, Watch, Watcher, run};
+pub use live::{CLOSED, Options, Watch, Watcher, run};
 pub use web::WebDeck;
 
 /// What the screen asks of the rest of Glider. Every call returns at once.

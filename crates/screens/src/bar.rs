@@ -54,6 +54,8 @@ pub enum Tap {
     /// Wants to type instead of talking.
     Type,
     Close,
+    /// Closes Glider completely. It stays away until the user calls it.
+    Quit,
     Typed,
     Send,
     Stop,
@@ -454,7 +456,7 @@ impl Bar {
             _ => {}
         }
         let mut r = self.ui.event(told);
-        let stops = |t: &Tap| matches!(t, Tap::Stop | Tap::Close);
+        let stops = |t: &Tap| matches!(t, Tap::Stop | Tap::Close | Tap::Quit);
         if matches!(e, Event::Up { .. }) && std::mem::take(&mut self.stopping) && !r.messages.iter().any(stops) {
             // The glass moved away under the finger. Stop still means stop.
             r.messages.push(if self.page == Page::Reach { Tap::Close } else { Tap::Stop });
@@ -845,9 +847,10 @@ fn title_and_rest(text: &str) -> (&str, &str) {
 
 // ------------------------------------------------------------- the light glass
 
+/// The way to stop, and beside it the way out.
 /// It keeps its name on every page, so a press counts even when the words change meanwhile.
 fn stop(t: Tap, there: There) -> View<Tap> {
-    row([stop_button(t).name("stop")]).keep_size().fade(there.stop)
+    row([stop_button(t).name("stop"), quit_button(Tap::Quit).name("quit")]).center().gap(5.0).keep_size().fade(there.stop)
 }
 
 /// How much is seen of the words and of the stop button while the glass changes.
@@ -1131,12 +1134,12 @@ mod tests {
     }
 
     #[test]
-    fn nothing_to_press_but_stop_when_it_asks() {
+    fn nothing_to_press_but_stop_and_close_when_it_asks() {
         for risk in [Risk::Send, Risk::Pay, Risk::Delete] {
             let mut bar = Bar::new();
             play(&mut bar, &approval(risk), 1.0);
             let labels = labels(&bar);
-            assert_eq!(labels.len(), 2, "the orb and stop, nothing else: {labels:?}");
+            assert_eq!(labels.len(), 3, "the orb, stop and close, nothing else: {labels:?}");
         }
     }
 
@@ -1169,6 +1172,21 @@ mod tests {
             bar.event(Event::Down { x, y, clicks: 1, shift: false });
             let got = bar.event(Event::Up { x, y }).messages;
             assert!(matches!(got[..], [Tap::Stop | Tap::Close]), "{got:?}");
+        }
+    }
+
+    /// Whatever the pill shows, there is a way to get rid of it, and it is not the way to stop.
+    #[test]
+    fn it_can_be_closed_from_every_pill() {
+        for (style, f) in all().into_iter().filter(|(s, _)| *s != Style::Mouse).chain([(Style::Talk, awake())]) {
+            let mut bar = Bar::new();
+            play(&mut bar, &f, 2.0);
+            let (s, glass) = (stop_of(&bar).unwrap(), bar.areas()[1]);
+            let q = readable(&bar).into_iter().find(|(l, _)| l == "Close Glider").unwrap_or_else(|| panic!("no way out: {style:?}")).1;
+            assert!(q.x - s.right() > 3.5 && q.right() <= glass.right() - 2.0, "{style:?}: {q:?} beside {s:?} in {glass:?}");
+            let (x, y) = q.center();
+            bar.event(Event::Down { x, y, clicks: 1, shift: false });
+            assert_eq!(bar.event(Event::Up { x, y }).messages, [Tap::Quit], "{style:?}");
         }
     }
 
@@ -1522,7 +1540,7 @@ mod tests {
                 for n in 0..40 {
                     play(&mut bar, &g, 0.017);
                     let (s, glass) = (stop_of(&bar).unwrap(), bar.areas()[1]);
-                    assert!(bar.brake.x > 0.95 && s.intersect(glass).w > s.w - 0.5 && glass.right() - s.right() < 12.0, "{from:?} to {to:?}, {n}: {s:?} in {glass:?}");
+                    assert!(bar.brake.x > 0.95 && s.intersect(glass).w > s.w - 0.5 && glass.right() - s.right() < 32.0, "{from:?} to {to:?}, {n}: {s:?} in {glass:?}");
                 }
             }
         }

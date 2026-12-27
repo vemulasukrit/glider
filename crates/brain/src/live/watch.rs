@@ -10,7 +10,7 @@ use tokio::sync::watch::Receiver;
 use tokio::time::{Duration, Instant};
 
 use super::{Live, Msg};
-use crate::look::{blocking, read};
+use crate::look::{SMALL, blocking, read};
 use crate::run::Runner;
 use crate::words::cut;
 
@@ -19,15 +19,20 @@ const BEAT: Duration = Duration::from_millis(200);
 const HAND_RESTS: u32 = 250;
 /// Who types on and on is read now and then all the same.
 const AT_LEAST: Duration = Duration::from_millis(1500);
-/// Things also change by themselves: a page is there, a message comes.
+/// Things also change by themselves: a page is there, a message comes. A tiny picture tells that at once, and then the
+/// list is read again, but not more often than this: a film changes all the time.
+const CHANGED: Duration = Duration::from_millis(800);
+/// What the tiny picture does not show.
 const BY_ITSELF: Duration = Duration::from_secs(3);
+/// Nobody has touched anything for a minute.
+const ALONE: Duration = Duration::from_secs(15);
 /// What the user did longer ago than this, in seconds, explains nothing any more.
 const LATELY: f64 = 60.0;
 const MOST: usize = 5;
 
 /// Runs until the brain is gone. While Glider sleeps it does nothing at all.
 pub(super) async fn watch(runner: Arc<Runner>, mut awake: Receiver<bool>, me: WeakUnboundedSender<Msg>) {
-    let (mut touched, mut last) = (false, Instant::now());
+    let (mut touched, mut last, mut print) = (false, Instant::now(), None);
     loop {
         if !*awake.borrow_and_update() {
             if awake.changed().await.is_err() {
@@ -42,7 +47,13 @@ pub(super) async fn watch(runner: Arc<Runner>, mut awake: Receiver<bool>, me: We
         }
         let quiet = (runner.senses.quiet_ms)();
         touched |= quiet < HAND_RESTS + BEAT.as_millis() as u32;
-        let is_due = if touched { quiet >= HAND_RESTS || last.elapsed() >= AT_LEAST } else { last.elapsed() >= BY_ITSELF && quiet < 60_000 };
+        let is_away = quiet >= 60_000;
+        let mut is_due = if touched { quiet >= HAND_RESTS || last.elapsed() >= AT_LEAST } else { last.elapsed() >= if is_away { ALONE } else { BY_ITSELF } };
+        if !is_due && !touched && !is_away && last.elapsed() >= CHANGED {
+            let body = runner.body.clone();
+            let new = blocking(move || body.eyes.look(&SMALL).ok().map(|p| p.print)).await.flatten();
+            is_due = new.is_some() && new != std::mem::replace(&mut print, new);
+        }
         if !is_due {
             continue;
         }

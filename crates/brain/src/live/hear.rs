@@ -728,6 +728,7 @@ impl Live {
             self.stop_all();
         }
         self.drawn = false;
+        self.marks.clear();
         self.body().face.show(Placed { show: Show::Clear, area: None });
         if self.task.is_none() {
             self.status(Status::Idle);

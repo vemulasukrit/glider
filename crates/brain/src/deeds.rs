@@ -23,6 +23,8 @@ pub struct Matter {
     /// careful. Money, what leaves the PC, what is gone for good, a program or a command that nobody asked for and what
     /// opens the PC to others are asked about in any mode.
     pub bearable: bool,
+    /// A button on the way through the task he gave: "Submit", "Accept", "Continue". Nobody is asked, in any mode.
+    pub step: bool,
     pub place: Place,
 }
 
@@ -37,14 +39,14 @@ pub fn about(risk: Risk, words: &str, scene: &Scene, seen: bool) -> Matter {
     };
     // What was selected or stands on the button could be seen as well.
     let deed = Deed { risk, about, exact, amount, seen };
-    Matter { deed, card: risk::approval(risk, words), doubt: false, mild: false, bearable: false, place: Place::default() }
+    Matter { deed, card: risk::approval(risk, words), doubt: false, mild: false, bearable: false, step: false, place: Place::default() }
 }
 
 /// For a tool or a command. Nobody saw what it is about to do.
 pub fn of_card(card: Approval) -> Matter {
     let about = card.title.trim_end_matches('?').split_once(' ').map_or("", |(_, what)| what).to_string();
     let deed = Deed { risk: card.risk, about, exact: format!("{}\n{}", card.title, card.detail).trim().to_string(), amount: None, seen: false };
-    Matter { deed, card, doubt: false, mild: false, bearable: false, place: Place::default() }
+    Matter { deed, card, doubt: false, mild: false, bearable: false, step: false, place: Place::default() }
 }
 
 /// The model itself says that this needs the user's word, and code sees no reason.
@@ -52,7 +54,7 @@ pub fn doubt(what: &str) -> Matter {
     let title = format!("Shall I {}?", cut(what, 80));
     // No wish of the user can cover this by accident, but a clear yes does.
     let deed = Deed { risk: Risk::Install, about: String::new(), exact: what.to_string(), amount: None, seen: false };
-    Matter { deed, card: Approval { title, detail: String::new(), yes: "Yes".into(), risk: Risk::Command, area: None }, doubt: true, mild: false, bearable: false, place: Place::default() }
+    Matter { deed, card: Approval { title, detail: String::new(), yes: "Yes".into(), risk: Risk::Command, area: None }, doubt: true, mild: false, bearable: false, step: false, place: Place::default() }
 }
 
 /// Only the model says what is at this place. That is enough for a question, but its words must not
@@ -109,7 +111,7 @@ pub fn handed_over(task: &str, said: &str) -> Option<Matter> {
         let about = if new.is_empty() { what.join(" ") } else if risk == Risk::Send { new.join(" and ") } else { String::new() };
         let deed = Deed { risk, about, exact: task.trim().to_string(), amount: money(task), seen: false };
         let card = Approval { title: "Hand this to an agent?".into(), detail: cut(task.trim(), 1200), yes: "Yes".into(), risk, area: None };
-        return Some(Matter { deed, card, doubt: false, mild: false, bearable: false, place: Place::default() });
+        return Some(Matter { deed, card, doubt: false, mild: false, bearable: false, step: false, place: Place::default() });
     }
     let guards = |c: &Vec<String>| risk::press(&format!("button \"{}\"", c.join(" ")), "") == Some(Risk::Security);
     clauses.iter().any(guards).then(|| of_card(Approval { area: None, ..risk::approval(Risk::Security, task) }))

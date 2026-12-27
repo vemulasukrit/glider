@@ -51,6 +51,12 @@ fn main() -> ExitCode {
         // Always Claude's ear. If a part is missing it says so, and never listens with the weak one of Windows.
         let ear = glider_voice::ByClaude { engine, addon: after("--ear").unwrap_or_default(), folder: after("--folder").unwrap_or_default() };
         let done = inside(&rt, &name, ear, has("--hidden"), has(SHOW));
+        if done.is_ok() && is_closed() {
+            // Everything is saved. The usual way out can take seconds, and the user wants it off the screen now.
+            unsafe {
+                let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), GONE);
+            }
+        }
         rt.shutdown_timeout(std::time::Duration::from_secs(2));
         return match done {
             Ok(()) => ExitCode::SUCCESS,
@@ -77,6 +83,13 @@ fn main() -> ExitCode {
 }
 
 const SHOW: &str = "--show";
+/// It ends with this when the user has closed it for good, so that the add-on does not start it again.
+const GONE: u32 = 9;
+
+/// The user has closed it for good. Only a call by them (`SHOW`) ends that.
+fn is_closed() -> bool {
+    glider_core::paths::home().join(glider_live::CLOSED).exists()
+}
 
 /// Where a Glider inside the app stands.
 #[derive(Clone, Copy, PartialEq)]
@@ -93,6 +106,11 @@ enum Stage {
 /// `asked` = the user has just pressed. Otherwise it waits for a press, however often they used it before.
 fn inside(rt: &tokio::runtime::Runtime, name: &str, ear: glider_voice::ByClaude, hidden: bool, asked: bool) -> anyhow::Result<()> {
     use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+    if asked {
+        let _ = std::fs::remove_file(glider_core::paths::home().join(glider_live::CLOSED));
+    } else if is_closed() {
+        return Ok(());
+    }
     let (link, news) = Link::new();
     let (runs, awake) = (Arc::new(one::Mark::new(&format!("{name}-runs"))?), Arc::new(one::Mark::new(&format!("{name}-awake"))?));
     let is_over = Arc::new(AtomicBool::new(false));
@@ -140,7 +158,7 @@ fn inside(rt: &tokio::runtime::Runtime, name: &str, ear: glider_voice::ByClaude,
         _ => {}
     });
     app.tell(serde_json::json!({"now": "elsewhere"}));
-    let Some(one) = rt.block_on(one::turn(name, || !is_over.load(Ordering::Relaxed)))? else { return Ok(()) };
+    let Some(one) = rt.block_on(one::turn(name, || !is_over.load(Ordering::Relaxed) && !is_closed()))? else { return Ok(()) };
     stage.store(Stage::Rests as u8, Ordering::Relaxed);
     let one = Arc::new(one);
     one.when_called(show.clone());

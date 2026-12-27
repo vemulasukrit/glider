@@ -5,6 +5,7 @@
 mod hear;
 mod steps;
 mod turns;
+mod marks;
 mod watch;
 
 use std::collections::VecDeque;
@@ -464,6 +465,8 @@ struct Live {
     lately: Vec<(f64, String)>,
     /// Something that Glider drew is on the screen.
     drawn: bool,
+    /// What circles, arrows and notes on the screen point at.
+    marks: Vec<marks::Mark>,
     diary: Diary,
     notice: crate::notice::Notice,
     learned: crate::misheard::Learned,
@@ -555,6 +558,7 @@ pub fn start(body: Body, settings: Settings, more: Vec<Arc<dyn Deck>>, doors: Do
         awake: tokio::sync::watch::Sender::new(false),
         lately: Vec::new(),
         drawn: false,
+        marks: Vec::new(),
         diary: Diary::default(),
         notice: crate::notice::Notice::default(),
         learned: crate::misheard::Learned::load(),
@@ -915,6 +919,7 @@ impl Live {
         self.scene = scene;
         self.scene_at = self.now();
         (self.scene_stale, self.scene_looked) = (false, None);
+        self.tidy_marks();
     }
 
     /// The user still has the same window in front. That is asked in a moment, while a full list may take seconds.

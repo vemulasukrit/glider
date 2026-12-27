@@ -114,6 +114,14 @@ struct Saying {
     deleted: usize,
 }
 
+/// A sum he agreed to. Shops ask for it on two or three pages one after the other: "Pay 600", then "Pay now".
+struct Agreed {
+    sum: f64,
+    at: f64,
+    /// The pages where it was pressed. A second press on the same page would pay twice.
+    pages: Vec<String>,
+}
+
 struct Open {
     deed: Deed,
     at: f64,
@@ -137,6 +145,7 @@ pub struct Consent {
     buttons: Vec<(Vec<String>, f64, bool)>,
     /// "Discard everything", or "save it". It holds until he says otherwise.
     throws_away: Option<bool>,
+    pays: Option<Agreed>,
 }
 
 impl Consent {
@@ -356,6 +365,7 @@ impl Consent {
     pub fn check_at(&mut self, d: &Deed, place: Option<&Place>, now: f64) -> Verdict {
         if self.has_yes(d, now) {
             self.is_done(d, place);
+            self.pays(d, place, now);
             return Verdict::Go;
         }
         if place.is_some_and(|p| self.is_button(d, p, now)) {
@@ -369,6 +379,7 @@ impl Consent {
         self.sayings.retain(|w| now - w.at <= if w.aloud { PATIENCE } else { MEMORY });
         if self.wishes.iter().any(|w| w.risk == d.risk && covers_at(w, d, place)) || place.is_some_and(|p| self.is_said(d, p)) {
             self.is_done(d, place);
+            self.pays(d, place, now);
             return Verdict::Go;
         }
         if place.is_some_and(|p| self.is_described(d, p)) {
@@ -388,8 +399,44 @@ impl Consent {
                 None => {}
             }
         }
+        if place.is_some_and(|p| self.belongs_to_it(d, p, now)) {
+            self.pays(d, place, now);
+            return Verdict::Go;
+        }
         self.open = Some(Open { deed: d.clone(), at: now });
         ask(d)
+    }
+
+    fn pays(&mut self, d: &Deed, place: Option<&Place>, now: f64) {
+        let (Risk::Pay, Some(p)) = (d.risk, place) else { return };
+        let Some(sum) = d.amount.as_deref().and_then(sum_of).or(self.pays.as_ref().map(|a| a.sum)) else { return };
+        let mut pages = self.pays.take().map(|a| a.pages).unwrap_or_default();
+        pages.push(page_of(p));
+        self.pays = Some(Agreed { sum, at: now, pages });
+    }
+
+    /// He gave the task, and this is a page on its way: the form of what he orders is handed in, the sum he agreed to
+    /// is confirmed once more. Whoever wants tickets that are gone in a minute must not be asked on every page.
+    fn belongs_to_it(&self, d: &Deed, p: &Place, now: f64) -> bool {
+        if p.is_command || !p.paths.is_empty() {
+            return false;
+        }
+        let agreed = self.pays.as_ref().filter(|a| now - a.at <= MEMORY);
+        match d.risk {
+            Risk::Pay => {
+                let sum = d.amount.as_deref().and_then(sum_of);
+                let own = fits::Wish { text: "", aloud: true, must: &[] };
+                agreed.is_some_and(|a| sum.is_some_and(|s| s <= a.sum + 0.005) && !a.pages.contains(&page_of(p))) && !fits::speaks_against(&own, d, p)
+            }
+            Risk::Send => {
+                const HAND_IN: &[&str] = &["submit", "form", "details", "and", "continue", "proceed", "now", "next"];
+                let label = split(&p.label);
+                let is_form = label.iter().any(|x| x == "submit") && label.iter().all(|x| HAND_IN.contains(&x.as_str()));
+                let is_wanted = |s: &&Saying| hands_in(&s.text) && !fits::speaks_against(&fits::Wish { text: &s.text, aloud: s.aloud, must: &s.must }, d, p);
+                is_form && (agreed.is_some() && !fits::is_odd("", p) || self.sayings.iter().any(|s| is_wanted(&s)))
+            }
+            _ => false,
+        }
     }
 
     fn rules_out(&self, d: &Deed, place: Option<&Place>) -> bool {
@@ -518,6 +565,23 @@ pub fn agreed_for(rule: &Words, d: &Deed, cond: &Cond, again: bool) -> bool {
     let is_wanted = wants(rule).contains(&(Risk::Send, Want::Later));
     let is_named = is_named(w, d) && !is_for_another(w, d);
     d.risk == Risk::Send && is_wanted && is_named && later::is_the_time(w, cond) && (!again || has(w, &["every", "each", "daily"]))
+}
+
+fn sum_of(amount: &str) -> Option<f64> {
+    amount.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse().ok()
+}
+
+fn page_of(p: &Place) -> String {
+    format!("{}\n{}", p.scene.window.as_ref().map_or("", |w| &w.title), p.label)
+}
+
+/// An order that ends with something handed in: "book it", "register me", "fill it in and quickly submit". Who only
+/// wants a form filled, or wants to see it before, is still asked.
+fn hands_in(text: &str) -> bool {
+    const ENDS: &[&str] = &["submit", "book", "order", "buy", "pay", "purchase", "reserve", "register", "apply", "enroll", "enrol", "complete", "finish"];
+    const FIRST: &[&str] = &["before", "until", "unless", "till", "wait", "when", "if", "once", "after", "later", "draft", "only", "check"];
+    let words = split(text);
+    has(&words, ENDS) && !has(&words, FIRST) && !has(&words, NOT)
 }
 
 /// "The", "it", "please": such a word names nobody and nothing.
@@ -912,11 +976,11 @@ fn answer_to(w: &Words, deed: &Deed) -> Answer {
 fn reply(w: &[String], deed: &Deed) -> Answer {
     const ALSO: &[&str] = &[
         "go", "ahead", "it's", "its", "that's", "is", "i", "said", "am", "sure", "and", "looks", "sounds", "good", "great", "fine", "perfect", "alright", "press", "hit", "click", "kar", "kardo", "hai",
-        "thik", "bilkul", "course", "to", "with", "yes", "let's", "exactly", "cool", "hey", "nice", "totally", "oh", "well", "right", "now",
+        "thik", "bilkul", "course", "to", "with", "yes", "let's", "exactly", "cool", "hey", "nice", "totally", "oh", "well", "right", "now", "all",
     ];
     let risk = deed.risk;
-    const YES: &[&str] = &["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "confirm", "confirmed", "correct", "absolutely", "definitely", "haan", "han", "ha", "ji", "theek", "karo"];
-    const DO: &[(&str, &str)] = &[("go", "ahead"), ("do", "it"), ("go", "for"), ("please", "do"), ("press", "send"), ("hit", "send"), ("looks", "good"), ("sounds", "good"), ("kar", "do"), ("bhej", "do"), ("of", "course"), ("good", "go")];
+    const YES: &[&str] = &["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "alright", "confirm", "confirmed", "correct", "absolutely", "definitely", "haan", "han", "ha", "ji", "theek", "karo"];
+    const DO: &[(&str, &str)] = &[("go", "ahead"), ("do", "it"), ("go", "for"), ("please", "do"), ("press", "send"), ("hit", "send"), ("looks", "good"), ("sounds", "good"), ("kar", "do"), ("bhej", "do"), ("of", "course"), ("good", "go"), ("all", "right")];
     const WAIT: &[&str] = &["wait", "hold", "change", "instead", "but", "actually", "hmm", "maybe", "later", "ruko", "cancel", "if", "until", "unless"];
     let own: &[&str] = match risk {
         Risk::Command => &["run"],
@@ -1117,6 +1181,44 @@ mod tests {
         for s in ["send all of them", "send this email now please", "reply to her saying yes and send it", "write back and send it"] {
             assert_eq!(after(&[s], &mail(true)), Verdict::Go, "{s}");
         }
+    }
+
+    fn on(title: &str, label: &str) -> Place {
+        let window = glider_core::WindowInfo { title: title.into(), app: "chrome".into(), ..glider_core::WindowInfo::default() };
+        Place { scene: glider_core::Scene { window: Some(window), ..glider_core::Scene::default() }, label: label.into(), ..Place::default() }
+    }
+    fn at(said: &[&str], d: &Deed, p: &Place) -> Verdict {
+        let mut c = Consent::default();
+        said.iter().enumerate().for_each(|(n, s)| _ = c.hear(&Words::spoken(s, n as f64)));
+        c.check_at(d, Some(p), 10.0)
+    }
+
+    #[test]
+    fn a_form_on_the_way_of_a_task_is_handed_in() {
+        let form = Deed { risk: Risk::Send, about: String::new(), exact: String::new(), amount: None, seen: false };
+        let page = on("Payments & Order Summary", "Submit");
+        for said in [&["My mobile number is 9000000000. Fill it in and quickly submit."][..], &["book four tickets for tonight", "my mail is on the clipboard"], &["register me for the course"]] {
+            assert_eq!(at(said, &form, &page), Verdict::Go, "{said:?}");
+        }
+        for said in [&["fill in my name here"][..], &["fill it in but let me check before you submit"], &["what is this form for"], &[]] {
+            assert!(asks(&at(said, &form, &page)), "{said:?}");
+        }
+        assert_eq!(at(&["fill it in but don't submit it"], &form, &page), Verdict::No);
+        assert!(asks(&at(&["book four tickets"], &form, &on("Reply", "Send to all"))), "that is no form");
+    }
+
+    #[test]
+    fn a_sum_is_agreed_to_once_and_not_on_every_page() {
+        let pay = |sum: &str| Deed { risk: Risk::Pay, about: String::new(), exact: String::new(), amount: Some(sum.into()), seen: true };
+        let mut c = Consent::default();
+        c.hear(&Words::spoken("book four tickets for tonight", 0.0));
+        let (seats, card) = (on("Seats", "Pay ₹600"), on("Payment", "Pay now"));
+        assert!(asks(&c.check_at(&pay("600"), Some(&seats), 5.0)), "nobody has named the sum yet");
+        assert_eq!(c.hear(&Words::spoken("All right.", 7.0)), Answer::Yes);
+        assert_eq!(c.check_at(&pay("600"), Some(&seats), 8.0), Verdict::Go);
+        assert!(asks(&c.check_at(&pay("900"), Some(&card), 9.0)), "more than he agreed to");
+        assert_eq!(c.check_at(&pay("600"), Some(&card), 10.0), Verdict::Go);
+        assert!(asks(&c.check_at(&pay("600"), Some(&card), 11.0)), "twice on one page would pay twice");
     }
 
     #[test]

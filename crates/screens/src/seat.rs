@@ -52,7 +52,7 @@ const OVERLAP: f32 = 10.0;
 const BUTTONS: f32 = 138.0;
 /// The widest label on a window. There has to be room for it whatever the label is right now,
 /// or every new step could send the petals to the top and back.
-pub const LABEL: f32 = 256.0;
+pub const LABEL: f32 = 276.0;
 /// A window needs this much more room than necessary before the petals come. Then they stay
 /// until there is really none, also when a hand holds the window right at the limit.
 const SURE: f32 = 12.0;

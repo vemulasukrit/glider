@@ -275,6 +275,7 @@ impl Stage {
             Show::Step { n, text, .. } => self.step_mark(*n, area, text.as_deref()),
             Show::Spotlight { .. } => self.spotlight(area),
             Show::Style { bubble, ink, size } => self.restyle(bubble.as_deref(), ink.as_deref(), *size),
+            Show::Unmark => self.unmark(),
             Show::Clear => self.clear(),
         }
         self.glider.busy_for()
@@ -305,6 +306,14 @@ impl Stage {
     pub fn clear(&mut self) {
         for (n, m) in self.marks.iter_mut().filter(|m| m.gone.is_none()).enumerate() {
             m.gone = Some(-(n as f32) * 0.03); // One after the other, quickly.
+        }
+        self.dim.to = 0.0;
+    }
+
+    /// The page below has changed, so nothing that points at it is right any more. A picture is no such thing.
+    pub fn unmark(&mut self) {
+        for m in self.marks.iter_mut().filter(|m| m.art.is_none()) {
+            m.gone.get_or_insert(0.0);
         }
         self.dim.to = 0.0;
     }
@@ -1022,6 +1031,15 @@ mod tests {
             let o = r.intersect(area);
             assert!(o.w * o.h < 1.0, "covers its target: {r:?} {area:?}");
         }
+    }
+
+    #[test]
+    fn marks_leave_when_the_page_changes() {
+        let mut s = Stage::new(1000.0, 700.0);
+        s.show(&Show::Circle { on: target(), label: Some("My pick".into()) }, Some(Rect::new(300.0, 300.0, 80.0, 30.0)));
+        s.show(&Show::Spotlight { on: target() }, Some(Rect::new(300.0, 300.0, 80.0, 30.0)));
+        s.show(&Show::Unmark, None);
+        assert!(s.dim.to == 0.0 && s.marks.iter().all(|m| m.gone.is_some()));
     }
 
     #[test]

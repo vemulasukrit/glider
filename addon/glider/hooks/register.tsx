@@ -69,6 +69,8 @@ const DOING: Record<string, string> = { Read: 'Reading', Glob: 'Looking for file
 const talks = new Map<number, Talk>()
 const running = new Map<number, AbortController>()
 const jobs = new Map<number, Job>()
+/** The program ends with this when the user has closed it for good. It stays away until "/glider". */
+const CLOSED = 9
 let child: Awaited<ReturnType<EngineInterface['process']['open']>>['token'] | undefined
 let falls = 0
 let isStarting = false
@@ -228,6 +230,7 @@ async function program($: EngineInterface): Promise<string> {
 async function run($: EngineInterface, isAsked: boolean) {
   if (isStarting || child !== undefined) return
   isStarting = true
+  let isClosed = false
   try {
     const root = $.plugin.root
     // Mostly not known here. Glider then finds it itself.
@@ -255,6 +258,7 @@ async function run($: EngineInterface, isAsked: boolean) {
       rest = lines.pop() ?? ''
       for (const line of lines) if (line.trim()) hear($, JSON.parse(line) as Order)
     }
+    isClosed = code === CLOSED
     // 0 = the user has closed it, and only its sign comes back. Too soon after the start it is a fault as well.
     const lived = (await $.clock.now()) - began
     falls = code === 0 && lived > 3000 ? 0 : lived > 120_000 ? 1 : falls + 1
@@ -271,6 +275,13 @@ async function run($: EngineInterface, isAsked: boolean) {
   }
   isLeaving = false
   if (!isThere) return
+  if (isClosed && !isWanted) {
+    // Only the session where it was on the screen says so.
+    const wasHere = !['off', 'elsewhere', 'closed'].includes(await read($, now))
+    await show($, 'closed')
+    if (wasHere) $.ui.toast('Glider is closed. Type /glider to bring it back.')
+    return
+  }
   if (isWanted) {
     isWanted = false
     begin($, true)

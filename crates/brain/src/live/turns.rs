@@ -11,7 +11,6 @@ use crate::lines::{Line, Read, Reader, read_line};
 use crate::look::{SMALL, blocking, read};
 use crate::mind::{Advice, Lane, Now, Sign, summary};
 use crate::talk::{Convo, Letter};
-use crate::words::plain;
 
 /// A conversation this long, in tokens, is replaced by a new one with a short summary. So step
 /// 500 of a task costs the same as step 20.
@@ -71,7 +70,7 @@ impl Live {
             return self.trouble("Today's spending limit is reached.", "Raise it in the settings, or go on tomorrow.");
         }
         let nothing_done = task.tried.is_empty();
-        let (stirred, looks) = (std::mem::take(&mut task.stirred), task.turns == 0 && about_looks(&task.said));
+        let stirred = std::mem::take(&mut task.stirred);
         if self.convo.is_none() {
             let lane = self.quick_lane();
             if let Err(e) = self.open(&lane) {
@@ -99,10 +98,9 @@ impl Live {
         // What a step has seen is still true if nothing on the screen has moved since.
         let seen = self.scene_looked.filter(|_| stirred && !self.scene_stale && age < STILL_THERE).map(|print| ((*self.scene).clone(), print));
         if let Some(scene) = &still {
-            let wants = sees && (scene.thin || looks);
-            let picture = self.convo.as_ref().and_then(|c| c.picture.as_deref()).filter(|_| wants).cloned();
-            if picture.is_some() || !wants {
-                return self.send_turn(id, scene.clone(), picture);
+            // Who sees gets a new picture with every question. A list alone does not show a seat map, a game or a chart.
+            if !sees {
+                return self.send_turn(id, scene.clone(), None);
             }
         }
         self.beside(async move {
@@ -117,7 +115,7 @@ impl Live {
                 }
                 let same = seen.and_then(|(scene, print)| (is_calm || is_same(print)).then_some(scene));
                 let scene = still.or(same).unwrap_or_else(|| read(&body));
-                let picture = (sees && (scene.thin || looks)).then(|| body.eyes.look(&Look { at: LookAt::Screen, max_w, max_h, sharp: false }).ok()).flatten();
+                let picture = sees.then(|| body.eyes.look(&Look { at: LookAt::Screen, max_w, max_h, sharp: false }).ok()).flatten();
                 (scene, picture)
             });
             let (scene, picture) = looked.await.unwrap_or_default();
@@ -589,14 +587,4 @@ fn is_dead(e: &ChatError) -> bool {
         ChatError::Other(words) => words == SILENT || glider_link::agents::has_closed(e),
         _ => false,
     }
-}
-
-/// A list of controls does not say how something looks.
-fn about_looks(said: &[String]) -> bool {
-    const LOOKS: [&str; 42] = [
-        "look", "looks", "see", "color", "colour", "picture", "photo", "image", "draw", "drawing", "paint", "painting", "sketch", "design", "icon", "chart", "graph",
-        "this", "that", "here", "there", "these", "those", "yeh", "yahan", "video", "map", "figure", "diagram", "shape", "circle", "arrow", "highlight", "red", "blue", "green", "logo", "screenshot", "teach", "show", "handwriting", "dekho",
-    ];
-    let words = plain(&said.join(" "));
-    words.split(' ').any(|w| LOOKS.contains(&w)) || words.contains("what is this") || words.contains("what's this")
 }

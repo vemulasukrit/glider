@@ -432,7 +432,7 @@ impl Live {
             };
             match verdict {
                 Verdict::Go => {}
-                Verdict::Ask { .. } if ready.question.is_none() && (matter.mild || self.free.load(std::sync::atomic::Ordering::Relaxed) && matter.bearable) => self.consent.close(),
+                Verdict::Ask { .. } if ready.question.is_none() && (matter.mild || matter.step && from != From::Outside && !is_strange || self.free.load(std::sync::atomic::Ordering::Relaxed) && matter.bearable) => self.consent.close(),
                 Verdict::Ask { question, show } => {
                     let usual = if matter.doubt { matter.card.title.clone() } else { question };
                     let question = ready.question.clone().unwrap_or(usual);
@@ -804,7 +804,19 @@ impl Live {
                 self.drawn = true;
                 self.keep_drawing(*at);
             }
-            Line::Show { note } => self.drawn = !matches!(note, crate::lines::Note::Clear),
+            Line::Show { note } => {
+                use crate::lines::Note;
+                self.drawn = !matches!(note, Note::Clear);
+                match note {
+                    Note::Clear => self.marks.clear(),
+                    Note::Style { .. } => {}
+                    _ if report.is_good() => {
+                        let mark = super::marks::Mark::new(&self.scene, report.item.as_ref(), matches!(note, Note::Step { .. }), self.now());
+                        self.marks.push(mark);
+                    }
+                    _ => {}
+                }
+            }
             Line::Use { tool, input } if tool == "files" && is_new && report.is_good() && !matches!(input["do"].as_str(), Some("list" | "read" | "find" | "search" | "info")) => self.keep_back(Back::Files),
             _ => {}
         }

@@ -70,6 +70,21 @@ pub fn stop_button<M>(m: M) -> View<M> {
         .press(m)
 }
 
+/// Closes Glider for good. Quieter than stop, which must be found first.
+pub fn quit_button<M>(m: M) -> View<M> {
+    row([icon(Pic::Close, 10.0)])
+        .size(15.0, 15.0)
+        .center()
+        .middle()
+        .round(7.5)
+        .ink(COAL2)
+        .hover(COAL.a(0.12))
+        .hover_ink(COAL)
+        .squeeze(0.88)
+        .tip("Close Glider")
+        .press(m)
+}
+
 /// A small icon button for light glass.
 pub fn coal_button<M>(pic: Pic, tip: &str, m: M) -> View<M> {
     row([icon(pic, 15.0)])

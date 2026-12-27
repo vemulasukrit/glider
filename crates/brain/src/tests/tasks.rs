@@ -309,13 +309,13 @@ async fn the_last_change_can_be_put_back() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn pictures_are_only_sent_when_a_list_is_not_enough() {
+async fn a_picture_comes_with_every_question_but_never_the_same_twice() {
     let s = stage(mail(), &["done \"a\"", "look 5", "done \"b\"", "look", "press @320,180 \"the middle\"\ndone \"c\""]);
     let pictures = |s: &Stage, n: usize| s.model.heard()[n].iter().filter(|i| matches!(i, Input::Picture(_))).count();
     s.ask("fill in the usual").await;
     s.ask("read the button").await;
     s.ask("press the middle").await;
-    assert_eq!((0..5).map(|n| pictures(&s, n)).collect::<Vec<_>>(), [0, 0, 1, 0, 1]);
+    assert_eq!((0..5).map(|n| pictures(&s, n)).collect::<Vec<_>>(), [1, 0, 1, 0, 1]);
     assert_eq!(s.done(), ["press @641,361"], "a place in the picture became a place on the screen");
 }
 
@@ -485,4 +485,25 @@ async fn an_answer_ends_a_question_and_is_said_once() {
     let s = stage(mail(), &["say \"One moment.\"", "press \"Attach\"\ndone \"Ready\""]);
     s.ask("what does attach do here").await;
     assert_eq!(s.done(), ["press Attach"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_circle_goes_when_the_page_below_it_does() {
+    let s = stage(mail(), &["circle 5 \"This one\"\ndone \"Marked\"", "done \"Here\""]);
+    let is_tidy = |s: &Stage| s.face.log().iter().any(|l| l.to_lowercase().contains("unmark"));
+    s.ask("which one is for files").await;
+    s.wait(2000).await;
+    assert!(!is_tidy(&s), "it is still there to be read");
+    s.desk.change(|scene| scene.window.as_mut().unwrap().title = "Seats".into());
+    s.ask("what is this page").await;
+    assert!(is_tidy(&s), "{:?}", s.face.log());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_form_and_a_banner_ask_for_nothing_in_the_middle_of_a_task() {
+    let page = window("chrome", "Order summary", vec![field(1, "Mobile", ""), item(2, Kind::Button, "Submit"), item(3, Kind::Button, "Accept all")]);
+    let s = stage(page, &["press \"Accept all\"\nset \"Mobile\" \"9000000000\"\npress \"Submit\"\ndone \"Handed in\""]);
+    s.ask("my number is 9000000000, fill it in and quickly submit").await;
+    assert!(s.face.cards.lock().unwrap().is_empty(), "{:?}", s.face.log());
+    assert_eq!(s.done().iter().filter(|l| l.starts_with("press")).count(), 2, "{:?}", s.done());
 }

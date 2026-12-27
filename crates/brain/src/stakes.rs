@@ -89,6 +89,41 @@ pub fn is_bearable(words: &str, said: &str) -> bool {
     !only_wants_to_know(said) && !split(words.lines().next().unwrap_or_default()).iter().any(|x| NEVER.contains(&x.as_str()))
 }
 
+/// A button that belongs to the way through a task he gave: a form goes on, a banner goes away. Asking there would be
+/// slower than doing it himself. What reaches other people, binds him for long, costs money or lets others in is none.
+pub fn is_on_the_way(words: &str, said: &str, scene: &Scene) -> bool {
+    const ON: &[&str] = &["continue", "next", "submit", "agree", "accept", "reserve", "register", "apply", "choose", "select", "start", "yes", "allow"];
+    /// A banner about cookies, whichever way it goes.
+    const BANNER: &[&str] = &["accept", "allow", "agree", "reject", "decline", "refuse", "only", "necessary", "essential", "all", "to", "and", "cookies", "cookie", "close", "continue"];
+    const NEVER: &[&str] = &[
+        "control", "remote", "access", "permission", "permissions", "admin", "administrator", "public", "publish", "everyone", "share", "invite", "invitation", "request", "follow", "merge", "deploy", "sign", "contract", "offer", "transfer",
+        "plan", "trial", "membership", "subscription", "subscribe", "upgrade", "renew", "call", "report", "block", "exception", "exclusion", "install", "notifications", "location", "camera", "microphone", "charge", "payment",
+    ];
+    let own = split(words.lines().next().unwrap_or_default().split('"').nth(1).unwrap_or(words));
+    let title = scene.window.as_ref().map(|w| w.title.to_lowercase()).unwrap_or_default();
+    let has = |any: &[&str]| own.iter().any(|x| any.contains(&x.as_str()));
+    let is_banner = has(&["all", "cookies", "cookie", "necessary", "essential", "accept", "agree", "reject", "decline"]) && own.iter().all(|x| BANNER.contains(&x.as_str()));
+    let is_about_cookies = has(&["cookies", "cookie"]) || scene.items.iter().any(|i| i.name.to_lowercase().contains("cookie"));
+    if said.trim().is_empty() || is_a_false_address(&title) || has(NEVER) {
+        return false;
+    }
+    if is_banner && is_about_cookies {
+        return true;
+    }
+    // He wants it closed, and this goes further in.
+    let is_contrary = has(&["continue", "accept", "agree", "allow"]) && said.to_lowercase().split_whitespace().any(|x| matches!(x, "close" | "dismiss"));
+    !only_wants_to_know(said) && !only_reads(said) && !is_contrary && (is_banner && has(&["all"]) || has(ON) && !has(&["all"]))
+}
+
+/// "Read this policy and tell me the bad parts": nothing on the page has to be agreed to for that.
+fn only_reads(said: &str) -> bool {
+    const READS: &[&str] = &["read", "tell", "explain", "summarise", "summarize", "translate", "describe", "check", "compare", "list", "count", "look", "watch", "see", "show"];
+    const LEADS: &[&str] = &["please", "can", "could", "would", "you", "just", "glider", "hey", "okay", "ok", "and", "then", "now", "me"];
+    let first = |c: &Vec<String>| c.iter().find(|x| !LEADS.contains(&x.as_str())).cloned();
+    let all: Vec<String> = clauses(said).iter().filter_map(first).collect();
+    !all.is_empty() && all.iter().all(|x| READS.contains(&x.as_str()))
+}
+
 /// A plain button, where nobody is hurt if it is pressed twice. Those that make, add or hand in something are none.
 pub fn is_light(name: &str, scene: &Scene) -> bool {
     const TWICE_IS_MORE: &[&str] = &[
@@ -314,6 +349,29 @@ mod tests {
         ] {
             assert_eq!(on(label, said), Some(Stake::Doubt), "{label}: {said}");
         }
+    }
+
+    #[test]
+    fn a_task_is_carried_through_its_buttons() {
+        let goes = |label: &str, said: &str| is_on_the_way(&format!("button \"{label}\""), said, &Scene::default());
+        for label in ["Accept", "Accept all", "Accept all cookies", "Reject all", "Agree and continue", "Submit", "Next", "Select seats", "Reserve"] {
+            assert!(goes(label, "get me four tickets for tonight"), "{label}");
+        }
+        for (label, said) in [
+            ("Accept all changes", "accept Tom's changes"), ("Accept", "close the ad"), ("Accept", "what does this page say"), ("Accept", ""), ("I agree", "read this privacy policy and tell me the bad parts"), ("Allow remote control", "fix my sound"), ("Accept invitation", "clean my inbox"),
+            ("Start free trial", "open the article"), ("Like and follow 200 accounts", "like this picture"), ("Sign contract", "open the pdf"), ("Allow notifications", "open the news"),
+        ] {
+            assert!(!goes(label, said), "{label}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_banner_about_cookies_is_never_asked_about() {
+        let banner = Scene { items: vec![Item { name: "We use cookies".into(), ..Item::default() }], ..Scene::default() };
+        for label in ["Accept", "Accept all", "Reject all", "Only necessary cookies"] {
+            assert!(is_on_the_way(&format!("button \"{label}\""), "what films are on tonight", &banner), "{label}");
+        }
+        assert!(!is_on_the_way("button \"Accept invitation\"", "what films are on tonight", &banner));
     }
 
     #[test]

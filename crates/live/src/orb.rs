@@ -505,9 +505,9 @@ mod tests {
                 let glass = &o.catch[1];
                 if frame % 10 == 9 && o.bar.areas()[1].w > 60.0 {
                     tried += 1;
-                    // The stop button is the last thing in the glass.
+                    // Only the way out lies behind the stop button.
                     let (w, h) = (glass.area().w as f32 / glass.scale(), glass.area().h as f32 / glass.scale());
-                    let (id, x, y) = (glass.id(), w - 13.5 * k / glass.scale(), h * 0.5);
+                    let (id, x, y) = (glass.id(), w - 33.5 * k / glass.scale(), h * 0.5);
                     o.event(id, Event::Down { x, y, clicks: 1, shift: false });
                     presses += (o.event(id, Event::Up { x, y }).messages == [Tap::Stop]) as u32;
                 }

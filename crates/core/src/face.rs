@@ -49,6 +49,8 @@ pub enum Show {
         #[serde(default)]
         size: Option<f32>,
     },
+    /// Removes circles, arrows and notes: what they point at is gone. Drawings stay.
+    Unmark,
     /// Removes everything that was drawn.
     Clear,
 }

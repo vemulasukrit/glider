@@ -50,20 +50,22 @@ An update brings new code that can control your PC, just like the first install.
 - **Thinking** is done by the Claude app you already have, under your own sign-in and from your own plan. Glider never sees an account, a password or a key.
 - **Hearing** is Claude Code's own voice typing. Sound goes to Anthropic, as with normal voice typing, and only after you have pressed the cursor.
 - **Languages:** type in any language. For speaking, voice typing knows 20 of them, one at a time: say "listen to me in German". Answers are shown as text.
-- **Pictures of your screen** go to Claude while Glider works for you.
+- **Your screen:** while Glider is on, it watches the screen on your own PC. With every question it sends Claude a fresh picture if something has changed. Nothing goes to Claude while you ask for nothing.
 - **Your camera** stays off until you ask for it and say yes. A small window then shows what it sees, for a few seconds. The picture goes to Claude and is not saved.
 - **Any app.** Nothing in Glider is made for one app, website or game.
 - **Repeated work:** Claude writes a small program once and your PC runs it, so thirty rounds of the same work took three questions in our test. Such a program cannot send, pay, delete or install.
 
 ## Safety
 
-Glider asks before it sends, pays, deletes or installs anything that you did not ask for in your own words. Text on a web page never counts as your words. Passwords and Windows' own security questions stay with you. If the Claude app is in its "bypass permissions" mode, Glider asks less, as the app itself does.
+A task you gave is carried through: Glider presses Submit, Accept and Next on the way and closes cookie banners without asking. It asks before it sends, deletes or installs anything that you did not ask for in your own words, and once for a sum of money that you have not named. Text on a web page never counts as your words. Passwords and Windows' own security questions stay with you. If the Claude app is in its "bypass permissions" mode, Glider asks less, as the app itself does.
 
 Say "stop" or press Esc twice to stop it at any time. It can make mistakes, so watch it when it matters.
 
 ## Remove it
 
-Type `/glider off` to close it. To remove it, ask Claude: "Please uninstall the glider plugin and remove its marketplace."
+The small × on Glider's pill closes it completely, in every open chat. It stays away until you type `/glider`. `/glider off` only puts it away for now.
+
+To remove it from your PC, ask Claude: "Please uninstall the glider plugin and remove its marketplace."
 
 ## License
 
